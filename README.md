@@ -1,36 +1,36 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# DisciplineX — Personal Daily Productivity & Routine Tracker
 
-## Getting Started
+DisciplineX is a full-stack personal daily productivity, one-month routine planning, manual completion tracking, and calendar analytics web application built with Next.js App Router, TypeScript, Tailwind CSS v4, and Supabase.
 
-First, run the development server:
+## Core Capabilities
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+1. **Daily Dashboard (`/dashboard`)**: Today's date, personalized welcome, live clock, visual daily progress bar (`X / Y completed – %`), today's timetable with manual completion checkboxes, upcoming activities, and quick-add task modal.
+2. **Daily Planner (`/planner`)**: Schedule personal daily activities with start time, end time or quick duration presets, categories, priorities, manual checkboxes (`Pending` / `Completed` / `Missed`), top 3 priorities, edit/delete confirmations, and rescheduling.
+3. **Monthly Routine Planner (`/routines`)**: Create one-month (or custom range) routines with daily, weekday, weekend, or custom day-of-week repetition. Generates idempotent daily tasks automatically, supports editing individual day tasks without altering the routine, and applies routine updates cleanly to future tasks.
+4. **Calendar & Monthly Overview (`/calendar`)**: Interactive month-by-month calendar with visual completion indicators (`Completed`, `Pending`, `Missed`), monthly statistics, date selection, manual checkboxes, and direct "Add Task to Date".
+5. **Productivity Analytics (`/analytics`)**: Real-data daily, weekly, and monthly completion rates, completed/pending/missed activity totals, most productive days, category-wise completion breakdown, planned vs completed hours chart, and a monthly completion heatmap.
+6. **Categories, Habits, Reports & Settings (`/habits`, `/report`, `/settings`)**: Built-in and custom user categories (`Personal`, `Learning`, `Health & Fitness`, `Work`, `Projects`, `Reading`, `Other`), scheduled-day habit streaks, end-of-day reflection journal, 12h/24h format, Espresso Brown & Cream light/dark themes, and CSV export.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Local Setup
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+2. Run all three Supabase SQL migrations in order in your Supabase SQL Editor:
+   - [`supabase/migrations/20261204000001_initial_schema.sql`](supabase/migrations/20261204000001_initial_schema.sql)
+   - [`supabase/migrations/20261204000002_security_and_hardening.sql`](supabase/migrations/20261204000002_security_and_hardening.sql)
+   - [`supabase/migrations/20261204000003_personal_productivity_and_routines.sql`](supabase/migrations/20261204000003_personal_productivity_and_routines.sql)
+3. Copy `.env.example` to `.env.local` and set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `NEXT_PUBLIC_SITE_URL`.
+4. Run locally:
+   ```bash
+   npm run dev
+   ```
+5. Verify tests, types, lint, and production build:
+   ```bash
+   npm test
+   npm run lint
+   npm run build
+   ```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for complete Supabase + GitHub + Vercel deployment instructions.
