@@ -7,10 +7,11 @@ import { cn } from '@/lib/utils';
 interface DialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  className?: string;
   children: React.ReactNode;
 }
 
-export function Dialog({ open, onOpenChange, children }: DialogProps) {
+export function Dialog({ open, onOpenChange, className, children }: DialogProps) {
   React.useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -34,10 +35,15 @@ export function Dialog({ open, onOpenChange, children }: DialogProps) {
       aria-modal="true"
     >
       <div
-        className="fixed inset-0 bg-[#16100C]/55 backdrop-blur-[2px] transition-opacity"
+        className="fixed inset-0 bg-black/55 dark:bg-black/75 backdrop-blur-[2px] transition-opacity"
         onClick={() => onOpenChange(false)}
       />
-      <div className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-border bg-card p-6 text-card-foreground shadow-xl">
+      <div
+        className={cn(
+          'relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-border bg-card p-6 text-card-foreground shadow-xl',
+          className
+        )}
+      >
         <button
           type="button"
           onClick={() => onOpenChange(false)}

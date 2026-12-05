@@ -1,14 +1,13 @@
 'use client';
 
 import { useEffect, useState, useCallback, useRef, useSyncExternalStore } from 'react';
+import { useRouter } from 'next/navigation';
+import { addDays, format, parseISO } from 'date-fns';
 import { Bell, CheckCheck, Info, AlertTriangle } from 'lucide-react';
+import { toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
-import {
-  formatTimeDisplay,
-  getDateStringInTimezone,
-  getMinutesInTimezone,
-  parseTimeToMinutes,
-} from '@/lib/scheduling';
+import { getDateStringInTimezone } from '@/lib/scheduling';
+import { buildPendingReminderNotifications } from '@/lib/notifications';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import type { NotificationItem, Task, UserSettings } from '@/types/database';
@@ -21,11 +20,13 @@ interface NotificationCenterProps {
 const emptySubscribe = () => () => {};
 
 export function NotificationCenter({ userId, settings }: NotificationCenterProps) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [permissionOverride, setPermissionOverride] = useState<
     NotificationPermission | 'unsupported' | null
   >(null);
+  const [browserEnabledOverride, setBrowserEnabledOverride] = useState<boolean | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const detectedPermission = useSyncExternalStore<NotificationPermission | 'unsupported'>(
@@ -37,6 +38,8 @@ export function NotificationCenter({ userId, settings }: NotificationCenterProps
     () => 'default'
   );
   const permissionState = permissionOverride ?? detectedPermission;
+  const browserNotificationsEnabled =
+    browserEnabledOverride ?? Boolean(settings?.browser_notifications_enabled);
 
   useEffect(() => {
     function handleOutsideClick(e: MouseEvent) {
@@ -54,107 +57,41 @@ export function NotificationCenter({ userId, settings }: NotificationCenterProps
     const supabase = createClient();
     const now = new Date();
     const todayStr = getDateStringInTimezone(now, settings?.timezone);
-    const nowMins = getMinutesInTimezone(now, settings?.timezone);
+    const yesterdayStr = format(addDays(parseISO(todayStr), -1), 'yyyy-MM-dd');
 
-    const { data: todayTasks } = await supabase
+    const { data: recentTasks, error: tasksErr } = await supabase
       .from('tasks')
       .select('*')
       .eq('user_id', userId)
-      .eq('task_date', todayStr)
+      .gte('task_date', yesterdayStr)
+      .lte('task_date', todayStr)
       .eq('is_rescheduled', false);
 
-    const tasks = (todayTasks ?? []) as Task[];
-    const toInsert: Array<{
-      user_id: string;
-      task_id: string | null;
-      title: string;
-      message: string;
-      type: NotificationItem['type'];
-      dedup_key: string;
-    }> = [];
+    if (!tasksErr) {
+      const toInsert = buildPendingReminderNotifications({
+        userId,
+        tasks: (recentTasks ?? []) as Task[],
+        settings,
+        now,
+      });
 
-    const timeFormat = settings?.time_format ?? '12h';
+      if (toInsert.length > 0) {
+        const { data: inserted } = await supabase
+          .from('notifications')
+          .upsert(toInsert, { onConflict: 'user_id,dedup_key', ignoreDuplicates: true })
+          .select('*');
 
-    for (const task of tasks) {
-      if (task.status === 'Completed' || task.status === 'Missed') continue;
-      const startMins = parseTimeToMinutes(task.start_time);
-      const endMins = task.crosses_midnight
-        ? parseTimeToMinutes(task.end_time) + 1440
-        : parseTimeToMinutes(task.end_time);
-
-      const reminderOffset =
-        task.reminder_minutes !== null && task.reminder_minutes !== undefined
-          ? task.reminder_minutes
-          : settings?.default_reminder_minutes ?? 10;
-
-      const diffToStart = startMins - nowMins;
-      if (diffToStart >= 0 && diffToStart <= reminderOffset) {
-        toInsert.push({
-          user_id: userId,
-          task_id: task.id,
-          title: `Upcoming: ${task.title}`,
-          message: `Starts at ${formatTimeDisplay(task.start_time, timeFormat)} (${task.category}).`,
-          type: 'upcoming',
-          dedup_key: `upcoming:${task.id}:${todayStr}`,
-        });
-      }
-
-      if (nowMins > endMins && task.status === 'Not Started') {
-        toInsert.push({
-          user_id: userId,
-          task_id: task.id,
-          title: `Overdue: ${task.title}`,
-          message: `Scheduled ${formatTimeDisplay(task.start_time, timeFormat)}–${formatTimeDisplay(task.end_time, timeFormat)}. Mark completed, in progress, missed, or reschedule.`,
-          type: 'overdue',
-          dedup_key: `overdue:${task.id}:${todayStr}`,
-        });
-      }
-    }
-
-    if (settings?.daily_planning_reminder_time) {
-      const planMins = parseTimeToMinutes(settings.daily_planning_reminder_time);
-      if (nowMins >= planMins && nowMins <= planMins + 60) {
-        toInsert.push({
-          user_id: userId,
-          task_id: null,
-          title: 'Morning Planning Check-in',
-          message: "Review today's schedule and confirm your 3 Most Important Tasks (MITs).",
-          type: 'planning',
-          dedup_key: `planning:${todayStr}`,
-        });
-      }
-    }
-
-    if (settings?.evening_review_reminder_time) {
-      const eveMins = parseTimeToMinutes(settings.evening_review_reminder_time);
-      if (nowMins >= eveMins && nowMins <= eveMins + 120) {
-        toInsert.push({
-          user_id: userId,
-          task_id: null,
-          title: 'Evening Accountability Review',
-          message: 'Log reasons for any missed tasks and complete your End-of-Day reflection.',
-          type: 'evening_review',
-          dedup_key: `evening:${todayStr}`,
-        });
-      }
-    }
-
-    if (toInsert.length > 0) {
-      const { data: inserted } = await supabase
-        .from('notifications')
-        .upsert(toInsert, { onConflict: 'user_id,dedup_key', ignoreDuplicates: true })
-        .select('*');
-
-      if (
-        inserted &&
-        inserted.length > 0 &&
-        settings?.browser_notifications_enabled &&
-        typeof window !== 'undefined' &&
-        'Notification' in window &&
-        window.Notification.permission === 'granted'
-      ) {
-        for (const item of inserted as NotificationItem[]) {
-          new window.Notification(item.title, { body: item.message });
+        if (
+          inserted &&
+          inserted.length > 0 &&
+          browserNotificationsEnabled &&
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          window.Notification.permission === 'granted'
+        ) {
+          for (const item of inserted as NotificationItem[]) {
+            new window.Notification(item.title, { body: item.message });
+          }
         }
       }
     }
@@ -168,7 +105,7 @@ export function NotificationCenter({ userId, settings }: NotificationCenterProps
     if (data) {
       setItems(data as NotificationItem[]);
     }
-  }, [userId, settings]);
+  }, [userId, settings, browserNotificationsEnabled]);
 
   useEffect(() => {
     const initialTimer = setTimeout(() => {
@@ -185,17 +122,26 @@ export function NotificationCenter({ userId, settings }: NotificationCenterProps
 
   async function markAllRead() {
     const supabase = createClient();
-    await supabase
+    const { error } = await supabase
       .from('notifications')
       .update({ is_read: true })
       .eq('user_id', userId)
       .eq('is_read', false);
+    if (error) {
+      toast.error('Failed to mark notifications as read.');
+      return;
+    }
     setItems((prev) => prev.map((n) => ({ ...n, is_read: true })));
   }
 
   async function markOneRead(id: string) {
     const supabase = createClient();
-    await supabase.from('notifications').update({ is_read: true }).eq('id', id);
+    const { error } = await supabase
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('id', id)
+      .eq('user_id', userId);
+    if (error) return;
     setItems((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
   }
 
@@ -207,11 +153,22 @@ export function NotificationCenter({ userId, settings }: NotificationCenterProps
     const result = await window.Notification.requestPermission();
     setPermissionOverride(result);
     if (result === 'granted') {
+      setBrowserEnabledOverride(true);
       const supabase = createClient();
-      await supabase
+      const { error } = await supabase
         .from('user_settings')
-        .update({ browser_notifications_enabled: true })
-        .eq('user_id', userId);
+        .upsert(
+          { user_id: userId, browser_notifications_enabled: true },
+          { onConflict: 'user_id' }
+        );
+      if (error) {
+        toast.error('Browser alerts allowed, but failed to save preference.');
+        return;
+      }
+      toast.success('Browser notifications enabled while DisciplineX is open');
+      router.refresh();
+    } else if (result === 'denied') {
+      toast.error('Browser notifications were denied. In-app reminders remain active.');
     }
   }
 
@@ -256,9 +213,9 @@ export function NotificationCenter({ userId, settings }: NotificationCenterProps
               <div className="flex items-start gap-2">
                 <Info className="h-4 w-4 text-primary shrink-0 mt-0.5" />
                 <p className="text-muted-foreground">
-                  Enable browser alerts for upcoming and overdue tasks while DisciplineX is open. Note:
-                  standard browser notifications may not fire when the app is closed or your device
-                  is suspended.
+                  Enable browser alerts for upcoming and overdue tasks while DisciplineX is open in
+                  an active tab. Closed-browser push alerts require Web Push / Service Worker setup
+                  and are not currently enabled.
                 </p>
               </div>
               <Button size="sm" variant="outline" onClick={requestBrowserPermission} className="h-7 text-xs">
@@ -280,7 +237,10 @@ export function NotificationCenter({ userId, settings }: NotificationCenterProps
           {permissionState === 'unsupported' && (
             <div className="border-b border-border bg-secondary/50 px-4 py-2.5 text-xs text-muted-foreground flex items-center gap-2">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              <span>Browser notifications are not supported in this browser. In-app reminders remain active.</span>
+              <span>
+                Browser notifications are not supported in this browser. In-app reminders remain
+                active.
+              </span>
             </div>
           )}
 

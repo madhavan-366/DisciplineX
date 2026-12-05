@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { addDays, format, parseISO } from 'date-fns';
 import { createClient } from '@/lib/supabase/server';
 import { ensureUserBootstrapped } from '@/lib/supabase/bootstrap';
+import { fetchSubActivitiesForTasks } from '@/lib/supabase/sub-activities';
 import { getDateStringInTimezone } from '@/lib/scheduling';
 import { DashboardView } from '@/components/dashboard/dashboard-view';
 import AppLoading from '@/app/(app)/loading';
@@ -39,6 +40,13 @@ async function DashboardLoader() {
     .order('task_date', { ascending: true })
     .order('start_time', { ascending: true });
 
+  const tasks = (tasksData ?? []) as Task[];
+  const { data: subActivities, error: subError } = await fetchSubActivitiesForTasks(
+    supabase,
+    user.id,
+    tasks.map((t) => t.id)
+  );
+
   return (
     <DashboardView
       userId={user.id}
@@ -46,8 +54,9 @@ async function DashboardLoader() {
       settings={settings}
       initialNowIso={now.toISOString()}
       initialCategories={categories}
-      initialTasks={(tasksData ?? []) as Task[]}
-      loadError={tasksError ? tasksError.message : null}
+      initialTasks={tasks}
+      initialSubActivities={subActivities}
+      loadError={tasksError?.message || subError || null}
     />
   );
 }

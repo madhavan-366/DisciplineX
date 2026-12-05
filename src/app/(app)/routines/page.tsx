@@ -5,7 +5,32 @@ import { ensureUserBootstrapped } from '@/lib/supabase/bootstrap';
 import { getDateStringInTimezone } from '@/lib/scheduling';
 import { RoutinesView } from '@/components/routines/routines-view';
 import AppLoading from '@/app/(app)/loading';
-import type { Routine, RoutineActivity, Task } from '@/types/database';
+import type {
+  Routine,
+  RoutineActivity,
+  RoutineSubActivity,
+  Task,
+} from '@/types/database';
+
+function isMissingSchemaError(
+  error: { code?: string; message?: string } | null | undefined
+): boolean {
+  if (!error) return false;
+  if (
+    error.code === 'PGRST205' ||
+    error.code === 'PGRST204' ||
+    error.code === '42P01' ||
+    error.code === '42703'
+  ) {
+    return true;
+  }
+  const msg = (error.message ?? '').toLowerCase();
+  return (
+    msg.includes('does not exist') ||
+    msg.includes('could not find the table') ||
+    msg.includes('could not find the')
+  );
+}
 
 async function RoutinesLoader() {
   const supabase = await createClient();
@@ -17,7 +42,7 @@ async function RoutinesLoader() {
     redirect('/login');
   }
 
-  const { settings, categories } = await ensureUserBootstrapped(
+  const { settings, categories, categoriesSchemaReady } = await ensureUserBootstrapped(
     supabase,
     user.id,
     (user.user_metadata?.full_name as string) || ''
@@ -28,7 +53,9 @@ async function RoutinesLoader() {
   const [
     { data: routines, error: routinesError },
     { data: activities, error: activitiesError },
+    { data: routineSubs, error: routineSubsError },
     { data: tasks, error: tasksError },
+    { error: taskSubSchemaErr },
   ] = await Promise.all([
     supabase
       .from('routines')
@@ -41,22 +68,35 @@ async function RoutinesLoader() {
       .eq('user_id', user.id)
       .order('sort_order', { ascending: true }),
     supabase
+      .from('routine_sub_activities')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('sort_order', { ascending: true }),
+    supabase
       .from('tasks')
       .select('*')
       .eq('user_id', user.id)
       .not('routine_id', 'is', null)
       .order('task_date', { ascending: true })
       .order('start_time', { ascending: true }),
+    supabase
+      .from('task_sub_activities')
+      .select('id')
+      .eq('user_id', user.id)
+      .limit(1),
   ]);
 
-  const firstError = routinesError || activitiesError || tasksError;
-  const schemaMissing = Boolean(
-    firstError &&
-      (firstError.code === 'PGRST205' ||
-        firstError.code === '42703' ||
-        firstError.message.includes('routines') ||
-        firstError.message.includes('routine_id'))
-  );
+  const errors = [
+    routinesError,
+    activitiesError,
+    routineSubsError,
+    tasksError,
+    taskSubSchemaErr,
+  ].filter(Boolean);
+
+  const schemaMissing =
+    !categoriesSchemaReady || errors.some((e) => isMissingSchemaError(e));
+  const nonSchemaError = errors.find((e) => !isMissingSchemaError(e));
 
   return (
     <RoutinesView
@@ -66,9 +106,14 @@ async function RoutinesLoader() {
       initialCategories={categories}
       initialRoutines={(routines ?? []) as Routine[]}
       initialActivities={(activities ?? []) as RoutineActivity[]}
+      initialRoutineSubActivities={(routineSubs ?? []) as RoutineSubActivity[]}
       initialTasks={(tasks ?? []) as Task[]}
       schemaMissing={schemaMissing}
-      loadError={!schemaMissing && firstError ? firstError.message : null}
+      loadError={
+        !schemaMissing && nonSchemaError
+          ? 'Unable to load your routine data right now. Please refresh or check your connection.'
+          : null
+      }
     />
   );
 }

@@ -3,7 +3,9 @@ import type {
   DisplayTaskStatus,
   RecurrenceRule,
   RoutineRepeatPattern,
+  SubActivityProgress,
   Task,
+  TaskSubActivity,
 } from '@/types/database';
 
 /**
@@ -61,8 +63,32 @@ export function computeEndTimeFromDuration(
 }
 
 /**
- * Converts a task's date/time into absolute epoch-minute intervals relative to its task_date
- * so cross-midnight overlaps are detected accurately.
+ * Converts YYYY-MM-DD to UTC epoch minutes at 00:00 UTC so calendar day math
+ * is completely immune to host runtime timezone and DST shifts.
+ */
+export function getUtcCalendarEpochMinutes(dateStr: string): number {
+  const [yStr, mStr, dStr] = dateStr.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const d = Number(dStr);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) {
+    return Math.floor(parseISO(dateStr).getTime() / 60000);
+  }
+  return Math.floor(Date.UTC(y, m - 1, d) / 60000);
+}
+
+/**
+ * Returns current time expressed as UTC-calendar epoch minutes in the configured IANA timezone.
+ */
+export function getNowEpochMinutes(now: Date = new Date(), timezone?: string | null): number {
+  const todayStr = getDateStringInTimezone(now, timezone);
+  const minsOfDay = getMinutesInTimezone(now, timezone);
+  return getUtcCalendarEpochMinutes(todayStr) + minsOfDay;
+}
+
+/**
+ * Converts a task's date/time into calendar-minute intervals relative to its task_date
+ * so cross-midnight overlaps and DST boundaries are handled accurately.
  */
 export function getTaskIntervalEpochMinutes(task: {
   task_date: string;
@@ -70,8 +96,7 @@ export function getTaskIntervalEpochMinutes(task: {
   end_time: string;
   crosses_midnight?: boolean;
 }): { start: number; end: number } {
-  const dateObj = parseISO(task.task_date);
-  const dayEpochMinutes = Math.floor(dateObj.getTime() / 60000);
+  const dayEpochMinutes = getUtcCalendarEpochMinutes(task.task_date);
   const startMin = parseTimeToMinutes(task.start_time);
   const crosses = Boolean(task.crosses_midnight);
   const duration = getTaskDurationMinutes(task.start_time, task.end_time, crosses);
@@ -179,13 +204,15 @@ export function generateRecurrenceDates(
 }
 
 /**
- * Generates exact YYYY-MM-DD dates in [startDate, endDate] for a monthly routine activity.
+ * Generates exact YYYY-MM-DD dates in [startDate, endDate] for a monthly routine activity,
+ * optionally excluding skippedDates.
  */
 export function generateRoutineDatesForActivity(
   startDate: string,
   endDate: string,
   repeatPattern: RoutineRepeatPattern,
-  repeatDays: number[]
+  repeatDays: number[],
+  skippedDates: string[] = []
 ): string[] {
   const start = parseISO(startDate);
   const end = parseISO(endDate);
@@ -193,9 +220,12 @@ export function generateRoutineDatesForActivity(
 
   const days = eachDayOfInterval({ start, end });
   const customSet = new Set(repeatDays);
+  const skippedSet = new Set(skippedDates);
 
   return days
     .filter((d) => {
+      const dateStr = format(d, 'yyyy-MM-dd');
+      if (skippedSet.has(dateStr)) return false;
       const dow = d.getDay(); // 0=Sun..6=Sat
       if (repeatPattern === 'daily') return true;
       if (repeatPattern === 'weekdays') return dow >= 1 && dow <= 5;
@@ -203,6 +233,34 @@ export function generateRoutineDatesForActivity(
       return customSet.has(dow);
     })
     .map((d) => format(d, 'yyyy-MM-dd'));
+}
+
+/**
+ * Computes sub-activity completion progress without affecting parent main activity status.
+ */
+export function computeSubActivityProgress(
+  subActivities: Array<Pick<TaskSubActivity, 'is_completed'>>
+): SubActivityProgress {
+  const total = subActivities.length;
+  if (total === 0) {
+    return { completed: 0, total: 0, percentage: 0 };
+  }
+  const completed = subActivities.filter((s) => s.is_completed).length;
+  return {
+    completed,
+    total,
+    percentage: Math.round((completed / total) * 100),
+  };
+}
+
+/**
+ * Formats integer minutes into a concise duration label (e.g., "90 min" or "1h 30m").
+ */
+export function formatMinutesLabel(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
 /**
@@ -314,10 +372,7 @@ export function getDisplayTaskStatus(
   if (task.status === 'Completed') return 'Completed';
   if (task.status === 'Missed') return 'Missed';
 
-  const todayStr = getDateStringInTimezone(now, timezone);
-  const minsOfDay = getMinutesInTimezone(now, timezone);
-  const nowEpochMins = Math.floor(parseISO(todayStr).getTime() / 60000) + minsOfDay;
-
+  const nowEpochMins = getNowEpochMinutes(now, timezone);
   const interval = getTaskIntervalEpochMinutes(task);
   if (nowEpochMins > interval.end) {
     return 'Missed';
@@ -339,8 +394,7 @@ export function determineCurrentOrNextTask(
 } {
   const todayStr = getDateStringInTimezone(now, timezone);
   const yesterdayStr = format(addDays(parseISO(todayStr), -1), 'yyyy-MM-dd');
-  const minsOfDay = getMinutesInTimezone(now, timezone);
-  const nowEpochMins = Math.floor(parseISO(todayStr).getTime() / 60000) + minsOfDay;
+  const nowEpochMins = getNowEpochMinutes(now, timezone);
 
   const relevant = tasks
     .filter(

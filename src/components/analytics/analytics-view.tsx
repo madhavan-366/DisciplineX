@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useTheme } from 'next-themes';
 import {
   Bar,
   BarChart,
   CartesianGrid,
+  Legend,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -44,11 +46,41 @@ export function AnalyticsView({
 }: AnalyticsViewProps) {
   const [referenceDate, setReferenceDate] = useState<string>(initialDate);
   const [now, setNow] = useState<Date>(() => new Date(initialNowIso));
+  const { resolvedTheme } = useTheme();
   const isMounted = useSyncExternalStore(
     emptySubscribe,
     () => true,
     () => false
   );
+  const isDark = isMounted && resolvedTheme === 'dark';
+
+  const chartPalette = useMemo(
+    () =>
+      isDark
+        ? {
+            completed: '#22C55E',
+            pending: '#F59E0B',
+            missed: '#EF4444',
+            plannedLine: '#94A3B8',
+            completedLine: '#D98A4E',
+          }
+        : {
+            completed: '#466846',
+            pending: '#B06C28',
+            missed: '#A63A2B',
+            plannedLine: '#8F7A68',
+            completedLine: '#4A2C1D',
+          },
+    [isDark]
+  );
+
+  const tooltipContentStyle = {
+    backgroundColor: 'var(--popover)',
+    borderColor: 'var(--border)',
+    color: 'var(--popover-foreground)',
+    borderRadius: '0.5rem',
+    fontSize: '12px',
+  };
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 60_000);
@@ -247,19 +279,18 @@ export function AnalyticsView({
               <ResponsiveContainer width="100%" height={260} minWidth={0}>
                 <BarChart data={weekly.days}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                  <XAxis dataKey="label" tick={{ fontSize: 12 }} stroke="var(--muted-foreground)" />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 12 }} stroke="var(--muted-foreground)" />
+                  <XAxis dataKey="label" tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }} stroke="var(--border)" />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }} stroke="var(--border)" />
                   <Tooltip
-                    contentStyle={{
-                      backgroundColor: 'var(--card)',
-                      borderColor: 'var(--border)',
-                      borderRadius: '0.5rem',
-                      fontSize: '12px',
-                    }}
+                    contentStyle={tooltipContentStyle}
+                    itemStyle={{ color: 'var(--popover-foreground)' }}
+                    labelStyle={{ color: 'var(--foreground)', fontWeight: 600 }}
+                    cursor={{ fill: 'var(--accent)', opacity: 0.35 }}
                   />
-                  <Bar dataKey="completedTasks" name="Completed" fill="#466846" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="pendingTasks" name="Pending" fill="#8B5A2B" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="missedTasks" name="Missed" fill="#A63A2B" radius={[4, 4, 0, 0]} />
+                  <Legend wrapperStyle={{ fontSize: '12px', color: 'var(--muted-foreground)' }} />
+                  <Bar dataKey="completedTasks" name="Completed" fill={chartPalette.completed} radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="pendingTasks" name="Pending" fill={chartPalette.pending} radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="missedTasks" name="Missed" fill={chartPalette.missed} radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -284,31 +315,29 @@ export function AnalyticsView({
               <ResponsiveContainer width="100%" height={260} minWidth={0}>
                 <LineChart data={weekly.days}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                  <XAxis dataKey="label" tick={{ fontSize: 12 }} stroke="var(--muted-foreground)" />
-                  <YAxis tick={{ fontSize: 12 }} stroke="var(--muted-foreground)" />
+                  <XAxis dataKey="label" tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }} stroke="var(--border)" />
+                  <YAxis tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }} stroke="var(--border)" />
                   <Tooltip
-                    contentStyle={{
-                      backgroundColor: 'var(--card)',
-                      borderColor: 'var(--border)',
-                      borderRadius: '0.5rem',
-                      fontSize: '12px',
-                    }}
+                    contentStyle={tooltipContentStyle}
+                    itemStyle={{ color: 'var(--popover-foreground)' }}
+                    labelStyle={{ color: 'var(--foreground)', fontWeight: 600 }}
                   />
+                  <Legend wrapperStyle={{ fontSize: '12px', color: 'var(--muted-foreground)' }} />
                   <Line
                     type="monotone"
                     dataKey="plannedHours"
                     name="Planned Hours"
-                    stroke="#8F7A68"
+                    stroke={chartPalette.plannedLine}
                     strokeWidth={2}
-                    dot={{ r: 3 }}
+                    dot={{ r: 3, fill: chartPalette.plannedLine }}
                   />
                   <Line
                     type="monotone"
                     dataKey="completedHours"
                     name="Completed Hours"
-                    stroke="#4A2C1D"
+                    stroke={chartPalette.completedLine}
                     strokeWidth={2.5}
-                    dot={{ r: 4, fill: '#4A2C1D' }}
+                    dot={{ r: 4, fill: chartPalette.completedLine }}
                   />
                 </LineChart>
               </ResponsiveContainer>
@@ -344,27 +373,26 @@ export function AnalyticsView({
                   <XAxis
                     type="number"
                     allowDecimals={false}
-                    tick={{ fontSize: 12 }}
-                    stroke="var(--muted-foreground)"
+                    tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }}
+                    stroke="var(--border)"
                   />
                   <YAxis
                     type="category"
                     dataKey="name"
                     width={120}
-                    tick={{ fontSize: 11 }}
-                    stroke="var(--muted-foreground)"
+                    tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+                    stroke="var(--border)"
                   />
                   <Tooltip
-                    contentStyle={{
-                      backgroundColor: 'var(--card)',
-                      borderColor: 'var(--border)',
-                      borderRadius: '0.5rem',
-                      fontSize: '12px',
-                    }}
+                    contentStyle={tooltipContentStyle}
+                    itemStyle={{ color: 'var(--popover-foreground)' }}
+                    labelStyle={{ color: 'var(--foreground)', fontWeight: 600 }}
+                    cursor={{ fill: 'var(--accent)', opacity: 0.35 }}
                   />
-                  <Bar dataKey="completed" name="Completed" stackId="a" fill="#466846" />
-                  <Bar dataKey="pending" name="Pending" stackId="a" fill="#8B5A2B" />
-                  <Bar dataKey="missed" name="Missed" stackId="a" fill="#A63A2B" />
+                  <Legend wrapperStyle={{ fontSize: '12px', color: 'var(--muted-foreground)' }} />
+                  <Bar dataKey="completed" name="Completed" stackId="a" fill={chartPalette.completed} />
+                  <Bar dataKey="pending" name="Pending" stackId="a" fill={chartPalette.pending} />
+                  <Bar dataKey="missed" name="Missed" stackId="a" fill={chartPalette.missed} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -420,10 +448,10 @@ export function AnalyticsView({
             <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
               <span>Less</span>
               <span className="h-3 w-3 rounded-xs bg-secondary border border-border" />
-              <span className="h-3 w-3 rounded-xs bg-[#DFC7AE] dark:bg-[#4E3524]" />
-              <span className="h-3 w-3 rounded-xs bg-[#BC8F66] dark:bg-[#7A5134]" />
-              <span className="h-3 w-3 rounded-xs bg-[#8B5A3C] dark:bg-[#A6714B]" />
-              <span className="h-3 w-3 rounded-xs bg-[#4A2C1D] dark:bg-[#DFB995]" />
+              <span className="h-3 w-3 rounded-xs bg-[#DFC7AE] dark:bg-[#D98A4E]/25" />
+              <span className="h-3 w-3 rounded-xs bg-[#BC8F66] dark:bg-[#D98A4E]/50" />
+              <span className="h-3 w-3 rounded-xs bg-[#8B5A3C] dark:bg-[#D98A4E]/75" />
+              <span className="h-3 w-3 rounded-xs bg-[#4A2C1D] dark:bg-[#D98A4E]" />
               <span>More</span>
             </div>
           </CardHeader>
@@ -432,13 +460,13 @@ export function AnalyticsView({
               {monthly.heatmap.map((cell) => {
                 const colorClass =
                   cell.intensity === 4
-                    ? 'bg-[#4A2C1D] text-[#FAF6F0] dark:bg-[#DFB995] dark:text-[#1C130E]'
+                    ? 'bg-[#4A2C1D] text-[#FAF6F0] dark:bg-[#D98A4E] dark:text-[#0F1117]'
                     : cell.intensity === 3
-                      ? 'bg-[#8B5A3C] text-[#FAF6F0] dark:bg-[#A6714B] dark:text-[#16100C]'
+                      ? 'bg-[#8B5A3C] text-[#FAF6F0] dark:bg-[#D98A4E]/75 dark:text-[#0F1117]'
                       : cell.intensity === 2
-                        ? 'bg-[#BC8F66] text-[#1C130E] dark:bg-[#7A5134] dark:text-[#FAF6F0]'
+                        ? 'bg-[#BC8F66] text-[#1C130E] dark:bg-[#D98A4E]/45 dark:text-[#F3F4F6]'
                         : cell.intensity === 1
-                          ? 'bg-[#DFC7AE] text-[#241710] dark:bg-[#4E3524] dark:text-[#F4ECE2]'
+                          ? 'bg-[#DFC7AE] text-[#241710] dark:bg-[#D98A4E]/25 dark:text-[#F3F4F6]'
                           : 'bg-secondary/70 text-muted-foreground';
 
                 return (

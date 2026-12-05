@@ -9,7 +9,7 @@ import { Loader2, MailCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { signupSchema } from '@/lib/validations';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -82,8 +82,8 @@ export default function SignupPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="flex justify-center">
-          <Link href="/login">
-            <Button variant="outline">Back to Login</Button>
+          <Link href="/login" className={buttonVariants({ variant: 'outline' })}>
+            Back to Login
           </Link>
         </CardContent>
       </Card>

@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
 import {
   BarChart3,
+  BookOpen,
   Calendar,
   CalendarClock,
   CalendarDays,
@@ -15,10 +16,8 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
-  Moon,
   Repeat,
   Settings,
-  Sun,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -26,6 +25,8 @@ import { createClient } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { NotificationCenter } from '@/components/notification-center';
+import { ThemeSwitcherMenu, type ThemeChoice } from '@/components/theme-toggle';
+import { OnboardingWalkthrough } from '@/components/help/onboarding-walkthrough';
 import type { Profile, UserSettings } from '@/types/database';
 
 const PRIMARY_NAV_ITEMS = [
@@ -40,6 +41,7 @@ const PRIMARY_NAV_ITEMS = [
 const SECONDARY_NAV_ITEMS = [
   { href: '/habits', label: 'Habits', icon: Flame },
   { href: '/report', label: 'Daily Report', icon: FileText },
+  { href: '/help', label: 'Help & Guide', icon: BookOpen },
 ] as const;
 
 interface AppShellProps {
@@ -59,24 +61,40 @@ export function AppShell({
 }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { resolvedTheme, setTheme } = useTheme();
+  const { setTheme } = useTheme();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const initializedThemeRef = useRef(false);
 
   useEffect(() => {
-    if (settings?.theme) {
-      setTheme(settings.theme);
+    if (initializedThemeRef.current) return;
+    initializedThemeRef.current = true;
+
+    // Only hydrate from DB when the browser has no saved theme preference yet.
+    // Prevents stale server settings from reverting user-selected theme switches.
+    try {
+      const stored = window.localStorage.getItem('theme');
+      if (!stored && settings?.theme) {
+        setTheme(settings.theme);
+      }
+    } catch {
+      if (settings?.theme) {
+        setTheme(settings.theme);
+      }
     }
   }, [settings?.theme, setTheme]);
 
-  async function handleToggleTheme() {
-    const nextTheme = resolvedTheme === 'dark' ? 'light' : 'dark';
+  async function handleSelectTheme(nextTheme: ThemeChoice) {
     setTheme(nextTheme);
     const supabase = createClient();
-    await supabase
+    const { error } = await supabase
       .from('user_settings')
-      .update({ theme: nextTheme })
-      .eq('user_id', userId);
+      .upsert({ user_id: userId, theme: nextTheme }, { onConflict: 'user_id' });
+    if (error) {
+      toast.error(`Theme updated locally, but failed to sync: ${error.message}`);
+      return;
+    }
+    router.refresh();
   }
 
   async function handleLogout() {
@@ -207,15 +225,7 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label="Toggle theme"
-              onClick={() => void handleToggleTheme()}
-            >
-              <Sun className="h-4 w-4 hidden dark:block" />
-              <Moon className="h-4 w-4 block dark:hidden" />
-            </Button>
+            <ThemeSwitcherMenu onSelectTheme={handleSelectTheme} />
 
             <NotificationCenter userId={userId} settings={settings} />
 
@@ -270,7 +280,7 @@ export function AppShell({
         {mobileMenuOpen && (
           <div className="fixed inset-0 z-50 lg:hidden">
             <div
-              className="fixed inset-0 bg-[#16100C]/60 backdrop-blur-[2px]"
+              className="fixed inset-0 bg-black/60 dark:bg-black/75 backdrop-blur-[2px]"
               onClick={() => setMobileMenuOpen(false)}
             />
             <div className="fixed inset-y-0 left-0 w-72 bg-card border-r border-border p-4 flex flex-col z-10">
@@ -331,6 +341,8 @@ export function AppShell({
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto pb-20 lg:pb-8">
           {children}
         </main>
+
+        <OnboardingWalkthrough userId={userId} />
 
         {/* Mobile Bottom Quick Nav */}
         <nav

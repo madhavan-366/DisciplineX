@@ -142,11 +142,11 @@ function RescheduleFormBody({
         </div>
 
         {conflicts.length > 0 && (
-          <div className="rounded-lg border border-warning/50 bg-[#F8EFE0] dark:bg-[#332415] p-3 text-xs text-[#8B5319] dark:text-[#DFAC72] flex items-start gap-2">
+          <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-warning flex items-start gap-2">
             <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
             <div>
               <p className="font-semibold">Time conflict on {newDate}</p>
-              <p>
+              <p className="text-foreground/85">
                 Overlaps with {conflicts[0].title} (
                 {formatTimeDisplay(conflicts[0].start_time, timeFormat)}–
                 {formatTimeDisplay(conflicts[0].end_time, timeFormat)}). Choose a different time if

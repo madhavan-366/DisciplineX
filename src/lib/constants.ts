@@ -47,38 +47,38 @@ export const CUSTOM_CATEGORY_PALETTE = [
 // Warm Espresso & Cream palette for built-in + custom categories (no blue/violet)
 export const CATEGORY_COLORS: Record<string, { bg: string; text: string; hex: string }> = {
   Personal: {
-    bg: 'bg-[#8F7A68]/14 dark:bg-[#B8A392]/20',
-    text: 'text-[#6D5B4B] dark:text-[#D8C8BA]',
+    bg: 'bg-[#8F7A68]/14 dark:bg-slate-400/15',
+    text: 'text-[#6D5B4B] dark:text-slate-200',
     hex: '#8F7A68',
   },
   Learning: {
-    bg: 'bg-[#8B4A2B]/12 dark:bg-[#C97B53]/20',
-    text: 'text-[#7B3E20] dark:text-[#E8A988]',
+    bg: 'bg-[#8B4A2B]/12 dark:bg-[#D98A4E]/18',
+    text: 'text-[#7B3E20] dark:text-[#F4B886]',
     hex: '#8B4A2B',
   },
   'Health & Fitness': {
-    bg: 'bg-[#4D724D]/14 dark:bg-[#7DAA7D]/20',
-    text: 'text-[#365436] dark:text-[#AED0AE]',
+    bg: 'bg-[#4D724D]/14 dark:bg-[#22C55E]/15',
+    text: 'text-[#365436] dark:text-[#4ADE80]',
     hex: '#4D724D',
   },
   Work: {
-    bg: 'bg-[#6F4E37]/12 dark:bg-[#B08968]/20',
-    text: 'text-[#5A3D29] dark:text-[#D9BBA0]',
+    bg: 'bg-[#6F4E37]/12 dark:bg-amber-400/15',
+    text: 'text-[#5A3D29] dark:text-amber-200',
     hex: '#6F4E37',
   },
   Projects: {
-    bg: 'bg-[#4E6458]/14 dark:bg-[#7FA08E]/20',
-    text: 'text-[#394B41] dark:text-[#ACC7B8]',
+    bg: 'bg-[#4E6458]/14 dark:bg-teal-400/15',
+    text: 'text-[#394B41] dark:text-teal-200',
     hex: '#4E6458',
   },
   Reading: {
-    bg: 'bg-[#A46B2D]/12 dark:bg-[#D19A56]/20',
-    text: 'text-[#84531D] dark:text-[#ECC087]',
+    bg: 'bg-[#A46B2D]/12 dark:bg-[#F59E0B]/15',
+    text: 'text-[#84531D] dark:text-[#FCD34D]',
     hex: '#A46B2D',
   },
   Other: {
-    bg: 'bg-[#776B63]/14 dark:bg-[#9E9289]/20',
-    text: 'text-[#5B5049] dark:text-[#C5BBB4]',
+    bg: 'bg-[#776B63]/14 dark:bg-zinc-400/15',
+    text: 'text-[#5B5049] dark:text-zinc-200',
     hex: '#776B63',
   },
 };
@@ -86,19 +86,29 @@ export const CATEGORY_COLORS: Record<string, { bg: string; text: string; hex: st
 export function getCategoryStyle(category: string, customHex?: string) {
   if (CATEGORY_COLORS[category]) return CATEGORY_COLORS[category];
   return {
-    bg: 'bg-[#7C6D5B]/14 dark:bg-[#A69784]/20',
-    text: 'text-[#5C4F40] dark:text-[#CDC1B2]',
+    bg: 'bg-[#7C6D5B]/14 dark:bg-slate-400/15',
+    text: 'text-[#5C4F40] dark:text-slate-200',
     hex: customHex || '#7C6D5B',
   };
 }
 
 export const PRIORITY_STYLES: Record<TaskPriority, string> = {
-  Low: 'bg-[#EFE8DE] text-[#6B5A4C] border-[#DED2C3] dark:bg-[#2F241D] dark:text-[#B8A596] dark:border-[#44352B]',
+  Low: 'bg-[#EFE8DE] text-[#6B5A4C] border-[#DED2C3] dark:bg-slate-800/80 dark:text-slate-300 dark:border-slate-700',
   Medium:
-    'bg-[#F5EBDC] text-[#8B5A2B] border-[#E5D3B8] dark:bg-[#3A2B1D] dark:text-[#DFAC7B] dark:border-[#553F29]',
-  High: 'bg-[#F6E2D5] text-[#9A4223] border-[#E7C2AC] dark:bg-[#42271D] dark:text-[#E89472] dark:border-[#63392A]',
+    'bg-[#F5EBDC] text-[#8B5A2B] border-[#E5D3B8] dark:bg-[#F59E0B]/15 dark:text-[#FBBF24] dark:border-[#F59E0B]/35',
+  High: 'bg-[#F6E2D5] text-[#9A4223] border-[#E7C2AC] dark:bg-[#D98A4E]/18 dark:text-[#F4B886] dark:border-[#D98A4E]/40',
   Critical:
-    'bg-[#F3D8D3] text-[#8F2820] border-[#E0B1A8] dark:bg-[#491F1C] dark:text-[#EF958E] dark:border-[#6E302B]',
+    'bg-[#F3D8D3] text-[#8F2820] border-[#E0B1A8] dark:bg-[#EF4444]/15 dark:text-[#F87171] dark:border-[#EF4444]/35',
 };
 
 export const DAY_NAMES_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+
+export const WEEKDAY_ORDER_MON_FIRST = [
+  { dow: 1, short: 'Mon', full: 'Monday' },
+  { dow: 2, short: 'Tue', full: 'Tuesday' },
+  { dow: 3, short: 'Wed', full: 'Wednesday' },
+  { dow: 4, short: 'Thu', full: 'Thursday' },
+  { dow: 5, short: 'Fri', full: 'Friday' },
+  { dow: 6, short: 'Sat', full: 'Saturday' },
+  { dow: 0, short: 'Sun', full: 'Sunday' },
+] as const;

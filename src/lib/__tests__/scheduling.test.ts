@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeEndTimeFromDuration,
+  computeSubActivityProgress,
   determineCurrentOrNextTask,
   doTasksOverlap,
   findConflictingTasks,
   formatClockInTimezone,
+  formatMinutesLabel,
   formatTimeDisplay,
   generateRecurrenceDates,
   generateRoutineDatesForActivity,
@@ -65,7 +67,7 @@ describe('scheduling, manual completion & routine date generation', () => {
     });
   });
 
-  it('never auto-completes tasks after scheduled end time; marks unchecked overdue tasks as Missed', () => {
+  it('never auto-completes tasks after scheduled end time; handles exact end time, cross-midnight, and DST', () => {
     const task = makeTask({
       task_date: '2026-12-04',
       start_time: '06:00',
@@ -76,16 +78,45 @@ describe('scheduling, manual completion & routine date generation', () => {
     const beforeEnd = new Date('2026-12-04T06:30:00Z');
     expect(getDisplayTaskStatus(task, beforeEnd, 'UTC')).toBe('Pending');
 
-    const afterEnd = new Date('2026-12-04T12:00:00Z');
+    // Exactly at scheduled end time (07:00:00 UTC) remains Pending
+    const exactEnd = new Date('2026-12-04T07:00:00Z');
+    expect(getDisplayTaskStatus(task, exactEnd, 'UTC')).toBe('Pending');
+
+    // One minute after end time (07:01:00 UTC) displays Missed
+    const afterEnd = new Date('2026-12-04T07:01:00Z');
     expect(getDisplayTaskStatus(task, afterEnd, 'UTC')).toBe('Missed');
 
+    // Manual completion after scheduled time stays Completed
     const completedTask = makeTask({
       task_date: '2026-12-04',
       start_time: '06:00',
       end_time: '07:00',
       status: 'Completed',
     });
-    expect(getDisplayTaskStatus(completedTask, afterEnd, 'UTC')).toBe('Completed');
+    expect(getDisplayTaskStatus(completedTask, new Date('2026-12-04T12:00:00Z'), 'UTC')).toBe(
+      'Completed'
+    );
+
+    // Cross-midnight task across US DST spring-forward boundary (2026-03-08 23:00 -> 2026-03-09 01:30 EDT)
+    const dstCrossMidnight = makeTask({
+      task_date: '2026-03-08',
+      start_time: '23:00',
+      end_time: '01:30',
+      crosses_midnight: true,
+      status: 'Not Started',
+    });
+    // 2026-03-09T04:45:00Z is 00:45 EDT (UTC-4 after spring-forward)
+    expect(
+      getDisplayTaskStatus(dstCrossMidnight, new Date('2026-03-09T04:45:00Z'), 'America/New_York')
+    ).toBe('Pending');
+    // 2026-03-09T05:30:00Z is 01:30 EDT (exact end time)
+    expect(
+      getDisplayTaskStatus(dstCrossMidnight, new Date('2026-03-09T05:30:00Z'), 'America/New_York')
+    ).toBe('Pending');
+    // 2026-03-09T05:31:00Z is 01:31 EDT (after end time)
+    expect(
+      getDisplayTaskStatus(dstCrossMidnight, new Date('2026-03-09T05:31:00Z'), 'America/New_York')
+    ).toBe('Missed');
   });
 
   it('validates task time ranges properly', () => {
@@ -169,6 +200,36 @@ describe('scheduling, manual completion & routine date generation', () => {
       [1, 3, 5]
     );
     expect(custom).toEqual(['2026-12-02', '2026-12-04', '2026-12-07']);
+
+    // Skipping selected dates excludes them cleanly
+    const withSkipped = generateRoutineDatesForActivity(
+      '2026-12-01',
+      '2026-12-07',
+      'custom',
+      [1, 3, 5],
+      ['2026-12-04']
+    );
+    expect(withSkipped).toEqual(['2026-12-02', '2026-12-07']);
+  });
+
+  it('computes sub-activity progress and duration labels accurately', () => {
+    expect(computeSubActivityProgress([])).toEqual({ completed: 0, total: 0, percentage: 0 });
+    expect(
+      computeSubActivityProgress([
+        { is_completed: true },
+        { is_completed: true },
+        { is_completed: true },
+        { is_completed: false },
+      ])
+    ).toEqual({ completed: 3, total: 4, percentage: 75 });
+    expect(
+      computeSubActivityProgress([
+        { is_completed: true },
+        { is_completed: true },
+      ])
+    ).toEqual({ completed: 2, total: 2, percentage: 100 });
+    expect(formatMinutesLabel(45)).toBe('45 min');
+    expect(formatMinutesLabel(90)).toBe('1h 30m');
   });
 
   it('generates recurrence dates without duplicates', () => {

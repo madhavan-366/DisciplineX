@@ -72,16 +72,26 @@ export const taskFormSchema = z
     }
   });
 
+export const subActivitySchema = z.object({
+  title: z.string().trim().min(1, 'Sub-activity name is required').max(140, 'Name is too long'),
+  duration_minutes: z
+    .union([z.coerce.number().int().min(1, 'Must be at least 1 minute').max(1440), z.literal(''), z.null(), z.undefined()])
+    .transform((val) => (typeof val === 'number' && Number.isFinite(val) ? val : null)),
+  notes: z.string().trim().max(500).optional().nullable(),
+});
+
 export const routineActivitySchema = z
   .object({
     title: z.string().trim().min(1, 'Activity name is required').max(140),
     description: z.string().trim().max(500).optional().nullable(),
+    notes: z.string().trim().max(1000).optional().nullable(),
     category: z.string().trim().min(1).max(50).default('Personal'),
     priority: z.enum(TASK_PRIORITIES).default('Medium'),
     start_time: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/, 'Start time is required'),
     end_time: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/, 'End time is required'),
     crosses_midnight: z.boolean().default(false),
-    repeat_pattern: z.enum(ROUTINE_REPEAT_PATTERNS).default('daily'),
+    weekday: z.number().int().min(0).max(6).nullable().optional(),
+    repeat_pattern: z.enum(ROUTINE_REPEAT_PATTERNS).default('custom'),
     repeat_days: z.array(z.number().int().min(0).max(6)).min(1, 'Select at least one day'),
   })
   .superRefine((data, ctx) => {

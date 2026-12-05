@@ -113,6 +113,15 @@ function createMockSupabase(returnData: unknown = makeTask()) {
           entry.filters.push(['gte', col, val]);
           return builder;
         }),
+        in: vi.fn((col: string, val: unknown) => {
+          entry.filters.push(['in', col, val]);
+          return builder;
+        }),
+        not: vi.fn((col: string, op: string, val?: unknown) => {
+          entry.filters.push(['not', `${col}:${op}`, val]);
+          return builder;
+        }),
+        order: vi.fn(() => builder),
         select: vi.fn(() => builder),
         single: vi.fn(async () => {
           if (table === 'routines') {

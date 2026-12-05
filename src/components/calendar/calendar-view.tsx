@@ -16,32 +16,30 @@ import {
   Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
-  Edit3,
   Plus,
-  Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
 import { computeMonthlyAnalytics } from '@/lib/analytics';
 import {
-  formatTimeDisplay,
   getDisplayTaskStatus,
   getTaskIntervalEpochMinutes,
 } from '@/lib/scheduling';
+import { fetchSubActivitiesForTasks } from '@/lib/supabase/sub-activities';
 import { toggleManualTaskCompletion } from '@/lib/supabase/tasks';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Progress } from '@/components/ui/progress';
-import {
-  CategoryBadge,
-  PriorityBadge,
-  StatusBadge,
-} from '@/components/tasks/task-status-badge';
+import { MainActivityCard } from '@/components/activities/main-activity-card';
 import { TaskFormDialog } from '@/components/tasks/task-form-dialog';
 import { DeleteConfirmDialog } from '@/components/tasks/delete-confirm-dialog';
 import { cn } from '@/lib/utils';
-import type { Task, TaskCategoryItem, UserSettings } from '@/types/database';
+import type {
+  Task,
+  TaskCategoryItem,
+  TaskSubActivity,
+  UserSettings,
+} from '@/types/database';
 
 interface CalendarViewProps {
   userId: string;
@@ -50,6 +48,7 @@ interface CalendarViewProps {
   initialNowIso: string;
   initialCategories: TaskCategoryItem[];
   initialTasks: Task[];
+  initialSubActivities: TaskSubActivity[];
   loadError?: string | null;
 }
 
@@ -60,9 +59,11 @@ export function CalendarView({
   initialNowIso,
   initialCategories,
   initialTasks,
+  initialSubActivities,
   loadError,
 }: CalendarViewProps) {
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
+  const [subActivities, setSubActivities] = useState<TaskSubActivity[]>(initialSubActivities);
   const [categories, setCategories] = useState<TaskCategoryItem[]>(initialCategories);
   const [currentMonthDate, setCurrentMonthDate] = useState<string>(todayStr);
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
@@ -80,6 +81,35 @@ export function CalendarView({
     return () => clearInterval(id);
   }, []);
 
+  const subsByTaskId = useMemo(() => {
+    const map = new Map<string, TaskSubActivity[]>();
+    for (const sub of subActivities) {
+      const list = map.get(sub.task_id) ?? [];
+      list.push(sub);
+      map.set(sub.task_id, list);
+    }
+    return map;
+  }, [subActivities]);
+
+  const handleSubActivitiesChanged = useCallback(
+    (taskId: string, nextSubs: TaskSubActivity[], isStructuralEdit = false) => {
+      setSubActivities((prev) => [
+        ...prev.filter((s) => s.task_id !== taskId),
+        ...nextSubs,
+      ]);
+      if (isStructuralEdit) {
+        setTasks((prev) =>
+          prev.map((t) =>
+            t.id === taskId && t.routine_id
+              ? { ...t, is_routine_exception: true }
+              : t
+          )
+        );
+      }
+    },
+    []
+  );
+
   const reloadTasks = useCallback(async () => {
     const supabase = createClient();
     const { data, error } = await supabase
@@ -93,7 +123,14 @@ export function CalendarView({
       return;
     }
     if (data) {
-      setTasks(data as Task[]);
+      const nextTasks = data as Task[];
+      setTasks(nextTasks);
+      const { data: subs, error: subErr } = await fetchSubActivitiesForTasks(
+        supabase,
+        userId,
+        nextTasks.map((t) => t.id)
+      );
+      if (!subErr) setSubActivities(subs);
     }
   }, [userId]);
 
@@ -252,7 +289,7 @@ export function CalendarView({
                 {monthlyStats.monthLabel}
               </CardTitle>
               <CardDescription>
-                Green dot = completed · Amber/brown dot = pending · Terracotta dot = missed
+                Green dot = completed · Amber dot = pending · Red dot = missed
               </CardDescription>
             </div>
           </CardHeader>
@@ -317,7 +354,7 @@ export function CalendarView({
                           )}
                           {pend > 0 && (
                             <span
-                              className="h-2 w-2 rounded-full bg-[#8B5A2B]"
+                              className="h-2 w-2 rounded-full bg-warning"
                               title={`${pend} pending`}
                             />
                           )}
@@ -359,14 +396,14 @@ export function CalendarView({
                 setFormOpen(true);
               }}
             >
-              <Plus className="h-3.5 w-3.5" /> Add Task
+              <Plus className="h-3.5 w-3.5" /> Add Activity
             </Button>
           </CardHeader>
           <CardContent className="space-y-2.5">
             {selectedDayTasks.length === 0 ? (
               <div className="rounded-xl border border-dashed border-border p-6 text-center space-y-2">
                 <p className="text-xs text-muted-foreground">
-                  No tasks scheduled on {selectedDate}.
+                  No main activities scheduled on {selectedDate}.
                 </p>
                 <Button
                   size="sm"
@@ -376,79 +413,30 @@ export function CalendarView({
                     setFormOpen(true);
                   }}
                 >
-                  <Plus className="h-3.5 w-3.5" /> Add Task to Date
+                  <Plus className="h-3.5 w-3.5" /> Add Activity to Date
                 </Button>
               </div>
             ) : (
-              selectedDayTasks.map((task) => {
-                const disp = getDisplayTaskStatus(task, now, timezone);
-                const isDone = disp === 'Completed';
-
-                return (
-                  <div
-                    key={task.id}
-                    className={cn(
-                      'rounded-xl border border-border p-3 space-y-2',
-                      isDone && 'opacity-80 bg-background/50'
-                    )}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        <div className="pt-0.5">
-                          <Checkbox
-                            checked={isDone}
-                            onCheckedChange={(c) => void handleToggleCheck(task, c)}
-                            aria-label={`Mark "${task.title}" completed`}
-                          />
-                        </div>
-                        <div className="min-w-0 space-y-1">
-                          <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                            {formatTimeDisplay(task.start_time, timeFormat)}–
-                            {formatTimeDisplay(task.end_time, timeFormat)}
-                          </p>
-                          <p
-                            className={cn(
-                              'text-sm font-medium',
-                              isDone && 'line-through text-muted-foreground'
-                            )}
-                          >
-                            {task.title}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-7 w-7"
-                          aria-label={`Edit ${task.title}`}
-                          onClick={() => {
-                            setEditingTask(task);
-                            setFormOpen(true);
-                          }}
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-7 w-7 text-destructive"
-                          aria-label={`Delete ${task.title}`}
-                          onClick={() => setDeleteTarget(task)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5 pl-7">
-                      <StatusBadge status={disp} />
-                      <CategoryBadge category={task.category} />
-                      <PriorityBadge priority={task.priority} />
-                    </div>
-                  </div>
-                );
-              })
+              selectedDayTasks.map((task) => (
+                <MainActivityCard
+                  key={task.id}
+                  task={task}
+                  subActivities={subsByTaskId.get(task.id) ?? []}
+                  userId={userId}
+                  now={now}
+                  timezone={timezone}
+                  timeFormat={timeFormat}
+                  compact
+                  showTimerActions={false}
+                  onToggleMainTask={handleToggleCheck}
+                  onEditTask={(t) => {
+                    setEditingTask(t);
+                    setFormOpen(true);
+                  }}
+                  onDeleteTask={setDeleteTarget}
+                  onSubActivitiesChanged={handleSubActivitiesChanged}
+                />
+              ))
             )}
           </CardContent>
         </Card>
@@ -461,6 +449,9 @@ export function CalendarView({
         existingTasks={tasks}
         categories={categories}
         editingTask={editingTask}
+        editingSubActivities={
+          editingTask ? (subsByTaskId.get(editingTask.id) ?? []) : []
+        }
         defaultDate={selectedDate}
         defaultReminderMinutes={settings?.default_reminder_minutes ?? 10}
         timeFormat={timeFormat}

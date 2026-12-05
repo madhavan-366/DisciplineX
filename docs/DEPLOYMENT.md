@@ -20,8 +20,23 @@ Open **SQL Editor -> New Query** in your Supabase Dashboard and execute the migr
    `supabase/migrations/20261204000002_security_and_hardening.sql`
 3. **Personal Productivity, Custom Categories & Monthly Routines**: Paste and run the full contents of
    `supabase/migrations/20261204000003_personal_productivity_and_routines.sql`
+4. **Hierarchical Activities, Sub-Activities & Weekday Routines**: Paste and run the full contents of
+   `supabase/migrations/20261205000001_hierarchical_activities_and_weekly_routines.sql`
+5. **Fix `tasks` RLS Self-Recursion (`42P17`)**: Paste and run the full contents of
+   `supabase/migrations/20261205000002_fix_tasks_rls_recursion.sql`
 
-Verify in **Database -> Tables** that RLS is enabled on all user tables including `profiles`, `user_settings`, `task_categories`, `routines`, `routine_activities`, `tasks`, `task_completion_records`, `daily_goals`, `daily_reflections`, `habits`, `habit_completions`, and `notifications`.
+> **Safety Note:** Never drop existing tables, truncate rows, or reset your project. All 5 migrations are additive/idempotent. If a migration was already applied, do not wipe data—run only the missing or newer migration script(s).
+
+Verify in **Database -> Tables** (or via SQL Editor) that RLS is enabled on all 14 user tables: `profiles`, `user_settings`, `task_categories`, `routines`, `routine_activities`, `routine_sub_activities`, `tasks`, `task_sub_activities`, `task_completion_records`, `daily_goals`, `daily_reflections`, `habits`, `habit_completions`, and `notifications`.
+
+Safe read-only verification query for Supabase SQL Editor:
+
+```sql
+select tablename, rowsecurity
+from pg_tables
+where schemaname = 'public'
+order by tablename;
+```
 
 ## 3. Configure Supabase Authentication
 

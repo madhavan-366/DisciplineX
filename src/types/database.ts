@@ -115,6 +115,7 @@ export interface Routine {
   description: string | null;
   start_date: string;
   end_date: string;
+  skipped_dates?: string[];
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -126,16 +127,51 @@ export interface RoutineActivity {
   routine_id: string;
   title: string;
   description: string | null;
+  notes?: string | null;
   category: string;
   priority: TaskPriority;
   start_time: string;
   end_time: string;
   crosses_midnight: boolean;
+  weekday?: number | null;
   repeat_pattern: RoutineRepeatPattern;
   repeat_days: number[];
   sort_order: number;
   created_at: string;
   updated_at: string;
+}
+
+export interface RoutineSubActivity {
+  id: string;
+  user_id: string;
+  routine_activity_id: string;
+  title: string;
+  duration_minutes: number | null;
+  notes: string | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaskSubActivity {
+  id: string;
+  user_id: string;
+  task_id: string;
+  routine_sub_activity_id: string | null;
+  title: string;
+  duration_minutes: number | null;
+  notes: string | null;
+  is_completed: boolean;
+  completed_at: string | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SubActivityProgress {
+  completed: number;
+  total: number;
+  percentage: number;
 }
 
 export interface TaskCompletionRecord {

@@ -1,9 +1,18 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { AlertTriangle, Info, Loader2, Plus } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Info,
+  ListChecks,
+  Loader2,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
 import { taskFormSchema } from '@/lib/validations';
@@ -20,6 +29,7 @@ import {
   toLocalDateString,
 } from '@/lib/scheduling';
 import { createTasksWithRecurrence, updateExistingTask } from '@/lib/supabase/tasks';
+import type { SubActivityDraft } from '@/lib/supabase/sub-activities';
 import {
   Dialog,
   DialogDescription,
@@ -28,6 +38,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { HelpTip } from '@/components/ui/help-tip';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
@@ -39,6 +50,7 @@ import {
   TASK_PRIORITIES,
   type Task,
   type TaskCategoryItem,
+  type TaskSubActivity,
 } from '@/types/database';
 import type { z } from 'zod';
 
@@ -51,6 +63,7 @@ interface TaskFormDialogProps {
   existingTasks: Task[];
   categories?: TaskCategoryItem[];
   editingTask?: Task | null;
+  editingSubActivities?: TaskSubActivity[];
   defaultDate?: string;
   defaultReminderMinutes?: number;
   timeFormat?: '12h' | '24h';
@@ -60,24 +73,36 @@ interface TaskFormDialogProps {
 
 const DURATION_PRESETS = [30, 45, 60, 90, 120] as const;
 
-export function TaskFormDialog({
-  open,
+function TaskFormBody({
   onOpenChange,
   userId,
   existingTasks,
   categories = [],
   editingTask,
+  editingSubActivities = [],
   defaultDate,
   defaultReminderMinutes = 10,
   timeFormat = '12h',
   onCategoryCreated,
   onSaved,
-}: TaskFormDialogProps) {
+}: Omit<TaskFormDialogProps, 'open'>) {
   const [allowOverlap, setAllowOverlap] = useState(false);
   const [localCustomCats, setLocalCustomCats] = useState<string[]>([]);
   const [showNewCategory, setShowNewCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [addingCategory, setAddingCategory] = useState(false);
+  const [draftSubActivities, setDraftSubActivities] = useState<SubActivityDraft[]>(() =>
+    editingTask
+      ? [...editingSubActivities]
+          .sort((a, b) => a.sort_order - b.sort_order)
+          .map((s) => ({
+            id: s.id,
+            title: s.title,
+            duration_minutes: s.duration_minutes,
+            notes: s.notes ?? '',
+          }))
+      : []
+  );
 
   const categoryOptions = useMemo(() => {
     const names = new Set<string>(DEFAULT_TASK_CATEGORIES);
@@ -92,60 +117,40 @@ export function TaskFormDialog({
     control,
     handleSubmit,
     setValue,
-    reset,
     formState: { errors, isSubmitting },
   } = useForm<TaskFormValues>({
     resolver: zodResolver(taskFormSchema),
-    defaultValues: {
-      title: '',
-      description: '',
-      task_date: defaultDate || toLocalDateString(),
-      start_time: '09:00',
-      end_time: '10:00',
-      crosses_midnight: false,
-      category: 'Personal',
-      priority: 'Medium',
-      reminder_minutes: String(defaultReminderMinutes),
-      recurrence_rule: 'none',
-      completion_notes: '',
-    },
+    defaultValues: editingTask
+      ? {
+          title: editingTask.title,
+          description: editingTask.description || '',
+          task_date: editingTask.task_date,
+          start_time: editingTask.start_time.slice(0, 5),
+          end_time: editingTask.end_time.slice(0, 5),
+          crosses_midnight: editingTask.crosses_midnight,
+          category: editingTask.category,
+          priority: editingTask.priority,
+          reminder_minutes:
+            editingTask.reminder_minutes !== null && editingTask.reminder_minutes !== undefined
+              ? String(editingTask.reminder_minutes)
+              : 'none',
+          recurrence_rule: editingTask.recurrence_rule,
+          completion_notes: editingTask.completion_notes || '',
+        }
+      : {
+          title: '',
+          description: '',
+          task_date: defaultDate || toLocalDateString(),
+          start_time: '09:00',
+          end_time: '10:00',
+          crosses_midnight: false,
+          category: 'Personal',
+          priority: 'Medium',
+          reminder_minutes: String(defaultReminderMinutes),
+          recurrence_rule: 'none',
+          completion_notes: '',
+        },
   });
-
-  useEffect(() => {
-    if (!open) return;
-    if (editingTask) {
-      reset({
-        title: editingTask.title,
-        description: editingTask.description || '',
-        task_date: editingTask.task_date,
-        start_time: editingTask.start_time.slice(0, 5),
-        end_time: editingTask.end_time.slice(0, 5),
-        crosses_midnight: editingTask.crosses_midnight,
-        category: editingTask.category,
-        priority: editingTask.priority,
-        reminder_minutes:
-          editingTask.reminder_minutes !== null && editingTask.reminder_minutes !== undefined
-            ? String(editingTask.reminder_minutes)
-            : 'none',
-        recurrence_rule: editingTask.recurrence_rule,
-        completion_notes: editingTask.completion_notes || '',
-      });
-    } else {
-      reset({
-        title: '',
-        description: '',
-        task_date: defaultDate || toLocalDateString(),
-        start_time: '09:00',
-        end_time: '10:00',
-        crosses_midnight: false,
-        category: 'Personal',
-        priority: 'Medium',
-        reminder_minutes: String(defaultReminderMinutes),
-        recurrence_rule: 'none',
-        completion_notes: '',
-      });
-    }
-  }, [open, editingTask, defaultDate, defaultReminderMinutes, reset]);
 
   const [watchDate, watchStart, watchEnd, watchCrossesRaw] = useWatch({
     control,
@@ -223,10 +228,24 @@ export function TaskFormDialog({
       return;
     }
 
+    for (let i = 0; i < draftSubActivities.length; i++) {
+      if (!draftSubActivities[i].title.trim()) {
+        toast.error(`Sub-activity #${i + 1} needs a name (or remove empty rows).`);
+        return;
+      }
+    }
+
     const values = taskFormSchema.parse(rawValues);
     const supabase = createClient();
     const reminderMinutes =
       values.reminder_minutes === 'none' ? null : Number(values.reminder_minutes);
+
+    const cleanSubActivities = draftSubActivities.map((s) => ({
+      id: s.id,
+      title: s.title.trim(),
+      duration_minutes: s.duration_minutes ?? null,
+      notes: s.notes?.trim() || null,
+    }));
 
     const payload = {
       title: values.title,
@@ -240,6 +259,7 @@ export function TaskFormDialog({
       reminder_minutes: reminderMinutes,
       recurrence_rule: values.recurrence_rule,
       completion_notes: values.completion_notes,
+      subActivities: cleanSubActivities,
     };
 
     if (editingTask) {
@@ -254,7 +274,7 @@ export function TaskFormDialog({
         toast.error(error);
         return;
       }
-      toast.success('Task updated');
+      toast.success('Main activity updated');
     } else {
       const { tasks, error } = await createTasksWithRecurrence(supabase, userId, payload);
       if (error) {
@@ -263,8 +283,8 @@ export function TaskFormDialog({
       }
       toast.success(
         tasks.length > 1
-          ? `Created ${tasks.length} recurring task occurrences`
-          : 'Task added (starts as Pending)'
+          ? `Created ${tasks.length} recurring main activities`
+          : 'Main activity added (starts as Pending)'
       );
     }
 
@@ -281,12 +301,36 @@ export function TaskFormDialog({
     onOpenChange(nextOpen);
   }
 
+  function addDraftSubActivity() {
+    setDraftSubActivities((prev) => [
+      ...prev,
+      { title: '', duration_minutes: null, notes: '' },
+    ]);
+  }
+
+  function updateDraftSubActivity(idx: number, patch: Partial<SubActivityDraft>) {
+    setDraftSubActivities((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, ...patch } : item))
+    );
+  }
+
+  function moveDraftSubActivity(idx: number, direction: -1 | 1) {
+    const target = idx + direction;
+    if (target < 0 || target >= draftSubActivities.length) return;
+    setDraftSubActivities((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(idx, 1);
+      next.splice(target, 0, moved);
+      return next;
+    });
+  }
+
   return (
-    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
+    <>
       <DialogHeader>
-        <DialogTitle>{editingTask ? 'Edit Scheduled Task' : 'Add Daily Task'}</DialogTitle>
+        <DialogTitle>{editingTask ? 'Edit Main Activity' : 'Add Main Activity'}</DialogTitle>
         <DialogDescription>
-          New tasks always start as Pending and are completed only when you manually check them off.
+          New activities always start as Pending and are completed only when you manually check them off.
         </DialogDescription>
       </DialogHeader>
 
@@ -294,18 +338,23 @@ export function TaskFormDialog({
         {editingTask?.routine_id && (
           <div className="rounded-lg border border-border bg-secondary/50 px-3 py-2 text-xs text-muted-foreground flex items-start gap-2">
             <Info className="h-3.5 w-3.5 shrink-0 mt-0.5 text-primary" />
-            <span>
-              This task came from a Monthly Routine. Saving edits here updates only{' '}
-              <strong>{editingTask.task_date}</strong> without changing other routine dates.
+            <span className="flex-1">
+              This activity came from a Weekly/Monthly Routine. Saving edits here updates only{' '}
+              <strong>{editingTask.task_date}</strong> without changing the weekly template or other dates.
             </span>
+            <HelpTip
+              title="What happens when I edit a generated activity?"
+              description="This single day is marked as a routine exception. Other dates and your weekly template remain untouched, and future routine template updates will not overwrite this customized day."
+              align="right"
+            />
           </div>
         )}
 
         <div className="space-y-1.5">
-          <Label htmlFor="title">Task Name *</Label>
+          <Label htmlFor="title">Main Activity Name *</Label>
           <Input
             id="title"
-            placeholder="e.g. Morning Exercise, Reading, Deep Work"
+            placeholder="e.g. Exercise, Learning, Deep Work"
             {...register('title')}
           />
           {errors.title && <p className="text-xs text-destructive">{errors.title.message}</p>}
@@ -316,8 +365,18 @@ export function TaskFormDialog({
           <Textarea
             id="description"
             rows={2}
-            placeholder="Optional notes or details for this activity"
+            placeholder="Optional summary for this main activity"
             {...register('description')}
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="completion_notes">Notes / Instructions (optional)</Label>
+          <Textarea
+            id="completion_notes"
+            rows={2}
+            placeholder="Optional preparation notes, goals, or reminders..."
+            {...register('completion_notes')}
           />
         </div>
 
@@ -380,13 +439,13 @@ export function TaskFormDialog({
         </div>
 
         {conflicts.length > 0 && (
-          <div className="rounded-lg border border-warning/50 bg-[#F8EFE0] dark:bg-[#332415] p-3 text-xs space-y-2">
-            <div className="flex items-start gap-2 text-[#8B5319] dark:text-[#DFAC72]">
+          <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs space-y-2">
+            <div className="flex items-start gap-2 text-warning">
               <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <p className="font-semibold">Schedule Overlap Detected</p>
-                <p>This time slot overlaps with:</p>
-                <ul className="list-disc list-inside space-y-0.5">
+                <p className="text-foreground/85">This time slot overlaps with:</p>
+                <ul className="list-disc list-inside space-y-0.5 text-foreground/85">
                   {conflicts.map((c) => (
                     <li key={c.id}>
                       <span className="font-medium">{c.title}</span> (
@@ -489,6 +548,114 @@ export function TaskFormDialog({
           </div>
         </div>
 
+        {/* Sub-Activities Section */}
+        <div className="space-y-2.5 border-t border-border pt-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <ListChecks className="h-4 w-4 text-primary" />
+              <Label className="text-xs font-semibold">
+                Sub-Activities ({draftSubActivities.length})
+              </Label>
+              <HelpTip
+                title="What is a sub-activity?"
+                description="Sub-activities are the individual steps inside one Main Activity (such as Dumbbell workout and Squats inside Exercise). You can check them off independently, and they update the card's step progress without auto-completing the main activity."
+              />
+            </div>
+            <Button type="button" size="sm" variant="outline" onClick={addDraftSubActivity}>
+              <Plus className="h-3.5 w-3.5" /> Add Sub-Activity
+            </Button>
+          </div>
+
+          {draftSubActivities.length === 0 ? (
+            <p className="text-xs text-muted-foreground rounded-lg border border-dashed border-border px-3 py-2.5">
+              Optional: Break this main activity into nested steps (e.g., warm-up, main sets,
+              stretching).
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {draftSubActivities.map((sub, idx) => (
+                <div
+                  key={sub.id ?? `draft-${idx}`}
+                  className="rounded-lg border border-border bg-secondary/30 p-2.5 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-muted-foreground">
+                      Step #{idx + 1}
+                    </span>
+                    <div className="flex items-center gap-0.5">
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-6 w-6"
+                        disabled={idx === 0}
+                        aria-label={`Move sub-activity ${idx + 1} up`}
+                        onClick={() => moveDraftSubActivity(idx, -1)}
+                      >
+                        <ArrowUp className="h-3 w-3" />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-6 w-6"
+                        disabled={idx === draftSubActivities.length - 1}
+                        aria-label={`Move sub-activity ${idx + 1} down`}
+                        onClick={() => moveDraftSubActivity(idx, 1)}
+                      >
+                        <ArrowDown className="h-3 w-3" />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-6 w-6 text-destructive"
+                        aria-label={`Remove sub-activity ${idx + 1}`}
+                        onClick={() =>
+                          setDraftSubActivities((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <Input
+                      value={sub.title}
+                      onChange={(e) =>
+                        updateDraftSubActivity(idx, { title: e.target.value })
+                      }
+                      placeholder="Sub-activity name *"
+                      className="sm:col-span-2 h-8 text-xs"
+                    />
+                    <Input
+                      type="number"
+                      min={1}
+                      max={1440}
+                      value={sub.duration_minutes ?? ''}
+                      onChange={(e) =>
+                        updateDraftSubActivity(idx, {
+                          duration_minutes: e.target.value ? Number(e.target.value) : null,
+                        })
+                      }
+                      placeholder="Duration (min)"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <Input
+                    value={sub.notes ?? ''}
+                    onChange={(e) =>
+                      updateDraftSubActivity(idx, { notes: e.target.value })
+                    }
+                    placeholder="Notes or instructions (optional)"
+                    className="h-8 text-xs"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => handleDialogOpenChange(false)}>
             Cancel
@@ -498,10 +665,22 @@ export function TaskFormDialog({
             disabled={isSubmitting || (conflicts.length > 0 && !allowOverlap)}
           >
             {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
-            {editingTask ? 'Save Changes' : 'Create Task'}
+            {editingTask ? 'Save Changes' : 'Create Activity'}
           </Button>
         </DialogFooter>
       </form>
+    </>
+  );
+}
+
+export function TaskFormDialog(props: TaskFormDialogProps) {
+  const bodyKey = props.editingTask
+    ? `edit-${props.editingTask.id}`
+    : `new-${props.defaultDate ?? ''}`;
+
+  return (
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      {props.open && <TaskFormBody key={bodyKey} {...props} />}
     </Dialog>
   );
 }

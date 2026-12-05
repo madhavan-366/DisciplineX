@@ -16,22 +16,17 @@ import {
 import {
   ChevronLeft,
   ChevronRight,
-  Edit3,
-  Pause,
-  Play,
   Plus,
-  RotateCcw,
   Search,
-  Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
 import {
   formatTimeDisplay,
   getDisplayTaskStatus,
-  getTaskDurationMinutes,
   getTaskIntervalEpochMinutes,
 } from '@/lib/scheduling';
+import { fetchSubActivitiesForTasks } from '@/lib/supabase/sub-activities';
 import {
   pauseTaskTimer,
   startTaskTimer,
@@ -41,14 +36,9 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-  CategoryBadge,
-  LiveTaskTimer,
-  PriorityBadge,
-  StatusBadge,
-} from '@/components/tasks/task-status-badge';
+import { StatusBadge } from '@/components/tasks/task-status-badge';
+import { MainActivityCard } from '@/components/activities/main-activity-card';
 import { TaskFormDialog } from '@/components/tasks/task-form-dialog';
 import { RescheduleDialog } from '@/components/tasks/reschedule-dialog';
 import { DeleteConfirmDialog } from '@/components/tasks/delete-confirm-dialog';
@@ -58,6 +48,7 @@ import {
   TASK_PRIORITIES,
   type Task,
   type TaskCategoryItem,
+  type TaskSubActivity,
   type UserSettings,
 } from '@/types/database';
 
@@ -68,6 +59,7 @@ interface TasksViewProps {
   initialNowIso: string;
   initialCategories: TaskCategoryItem[];
   initialTasks: Task[];
+  initialSubActivities: TaskSubActivity[];
   loadError?: string | null;
 }
 
@@ -78,9 +70,11 @@ export function TasksView({
   initialNowIso,
   initialCategories,
   initialTasks,
+  initialSubActivities,
   loadError,
 }: TasksViewProps) {
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
+  const [subActivities, setSubActivities] = useState<TaskSubActivity[]>(initialSubActivities);
   const [categories, setCategories] = useState<TaskCategoryItem[]>(initialCategories);
   const [viewMode, setViewMode] = useState<'day' | 'week' | 'month'>('day');
   const [selectedDate, setSelectedDate] = useState<string>(initialDate);
@@ -110,6 +104,35 @@ export function TasksView({
     return Array.from(set);
   }, [categories, tasks]);
 
+  const subsByTaskId = useMemo(() => {
+    const map = new Map<string, TaskSubActivity[]>();
+    for (const sub of subActivities) {
+      const list = map.get(sub.task_id) ?? [];
+      list.push(sub);
+      map.set(sub.task_id, list);
+    }
+    return map;
+  }, [subActivities]);
+
+  const handleSubActivitiesChanged = useCallback(
+    (taskId: string, nextSubs: TaskSubActivity[], isStructuralEdit = false) => {
+      setSubActivities((prev) => [
+        ...prev.filter((s) => s.task_id !== taskId),
+        ...nextSubs,
+      ]);
+      if (isStructuralEdit) {
+        setTasks((prev) =>
+          prev.map((t) =>
+            t.id === taskId && t.routine_id
+              ? { ...t, is_routine_exception: true }
+              : t
+          )
+        );
+      }
+    },
+    []
+  );
+
   const reloadTasks = useCallback(async () => {
     const supabase = createClient();
     const { data, error } = await supabase
@@ -123,7 +146,14 @@ export function TasksView({
       return;
     }
     if (data) {
-      setTasks(data as Task[]);
+      const nextTasks = data as Task[];
+      setTasks(nextTasks);
+      const { data: subs, error: subErr } = await fetchSubActivitiesForTasks(
+        supabase,
+        userId,
+        nextTasks.map((t) => t.id)
+      );
+      if (!subErr) setSubActivities(subs);
     }
   }, [userId]);
 
@@ -336,110 +366,27 @@ export function TasksView({
               </CardContent>
             </Card>
           ) : (
-            dayTasks.map((task) => {
-              const dur = getTaskDurationMinutes(
-                task.start_time,
-                task.end_time,
-                task.crosses_midnight
-              );
-              const dispStatus = getDisplayTaskStatus(task, now, timezone);
-              const isDone = dispStatus === 'Completed';
-              const isMissed = dispStatus === 'Missed';
-
-              return (
-                <Card key={task.id} className={cn(isMissed && 'border-destructive/30')}>
-                  <CardContent className="p-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="flex items-start gap-3 min-w-0">
-                        <div className="pt-0.5">
-                          <Checkbox
-                            checked={isDone}
-                            onCheckedChange={(checked) => void handleToggleCheck(task, checked)}
-                            aria-label={`Mark "${task.title}" completed`}
-                          />
-                        </div>
-                        <div className="space-y-1.5 min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-xs font-medium text-muted-foreground tabular-nums">
-                              {formatTimeDisplay(task.start_time, timeFormat)} –{' '}
-                              {formatTimeDisplay(task.end_time, timeFormat)} ({dur}m)
-                              {task.crosses_midnight ? ' +1d' : ''}
-                            </span>
-                            <StatusBadge status={dispStatus} />
-                          </div>
-                          <h3
-                            className={cn(
-                              'font-semibold text-base',
-                              isDone && 'line-through text-muted-foreground'
-                            )}
-                          >
-                            {task.title}
-                          </h3>
-                          {task.description && (
-                            <p className="text-xs text-muted-foreground">{task.description}</p>
-                          )}
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <CategoryBadge category={task.category} />
-                            <PriorityBadge priority={task.priority} />
-                            <LiveTaskTimer task={task} />
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0 pl-7 sm:pl-0">
-                        {!isDone && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => void handleStartPause(task)}
-                          >
-                            {task.timer_started_at ? (
-                              <>
-                                <Pause className="h-3.5 w-3.5" /> Pause
-                              </>
-                            ) : (
-                              <>
-                                <Play className="h-3.5 w-3.5" /> Start
-                              </>
-                            )}
-                          </Button>
-                        )}
-                        {!isDone && (
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            title="Reschedule"
-                            onClick={() => setRescheduleTarget(task)}
-                          >
-                            <RotateCcw className="h-3.5 w-3.5" />
-                          </Button>
-                        )}
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-label="Edit task"
-                          onClick={() => {
-                            setEditingTask(task);
-                            setFormOpen(true);
-                          }}
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-label="Delete task"
-                          onClick={() => setDeleteTarget(task)}
-                          className="text-destructive"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            })
+            dayTasks.map((task) => (
+              <MainActivityCard
+                key={task.id}
+                task={task}
+                subActivities={subsByTaskId.get(task.id) ?? []}
+                userId={userId}
+                now={now}
+                timezone={timezone}
+                timeFormat={timeFormat}
+                showRescheduleAction
+                onToggleMainTask={handleToggleCheck}
+                onStartPauseTimer={handleStartPause}
+                onReschedule={setRescheduleTarget}
+                onEditTask={(t) => {
+                  setEditingTask(t);
+                  setFormOpen(true);
+                }}
+                onDeleteTask={setDeleteTarget}
+                onSubActivitiesChanged={handleSubActivitiesChanged}
+              />
+            ))
           )}
         </div>
       )}
@@ -569,6 +516,9 @@ export function TasksView({
         existingTasks={tasks}
         categories={categories}
         editingTask={editingTask}
+        editingSubActivities={
+          editingTask ? (subsByTaskId.get(editingTask.id) ?? []) : []
+        }
         defaultDate={selectedDate}
         defaultReminderMinutes={settings?.default_reminder_minutes ?? 10}
         timeFormat={timeFormat}

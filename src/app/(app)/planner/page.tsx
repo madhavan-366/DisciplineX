@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { addDays, format, parseISO } from 'date-fns';
 import { createClient } from '@/lib/supabase/server';
 import { ensureUserBootstrapped } from '@/lib/supabase/bootstrap';
+import { fetchSubActivitiesForTasks } from '@/lib/supabase/sub-activities';
 import { getDateStringInTimezone } from '@/lib/scheduling';
 import { PlannerView } from '@/components/planner/planner-view';
 import AppLoading from '@/app/(app)/loading';
@@ -47,6 +48,13 @@ async function PlannerLoader() {
       .maybeSingle(),
   ]);
 
+  const tasks = (tasksData ?? []) as Task[];
+  const { data: subActivities, error: subError } = await fetchSubActivitiesForTasks(
+    supabase,
+    user.id,
+    tasks.map((t) => t.id)
+  );
+
   return (
     <PlannerView
       userId={user.id}
@@ -54,9 +62,10 @@ async function PlannerLoader() {
       initialDate={todayStr}
       initialNowIso={now.toISOString()}
       initialCategories={categories}
-      initialTasks={(tasksData ?? []) as Task[]}
+      initialTasks={tasks}
+      initialSubActivities={subActivities}
       initialGoal={(goalData as DailyGoal | null) ?? null}
-      loadError={tasksError ? tasksError.message : null}
+      loadError={tasksError?.message || subError || null}
     />
   );
 }

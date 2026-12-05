@@ -4,11 +4,16 @@ import {
   getTaskDurationMinutes,
   normalizeTimeHHMM,
 } from '@/lib/scheduling';
+import {
+  syncTaskSubActivities,
+  type SubActivityDraft,
+} from '@/lib/supabase/sub-activities';
 import type {
   RecurrenceRule,
   Task,
   TaskCategory,
   TaskPriority,
+  TaskSubActivity,
 } from '@/types/database';
 
 export interface TaskPayloadInput {
@@ -23,6 +28,7 @@ export interface TaskPayloadInput {
   reminder_minutes: number | null;
   recurrence_rule: RecurrenceRule;
   completion_notes?: string | null;
+  subActivities?: SubActivityDraft[];
 }
 
 function formatSupabaseTaskError(error: { code?: string; message: string }): string {
@@ -61,7 +67,28 @@ export async function createTasksWithRecurrence(
       .select('*');
 
     if (error) return { tasks: [], error: formatSupabaseTaskError(error) };
-    return { tasks: (data ?? []) as Task[], error: null };
+    const createdTasks = (data ?? []) as Task[];
+    if (createdTasks.length > 0 && input.subActivities && input.subActivities.length > 0) {
+      const subRows = createdTasks.flatMap((t) =>
+        input.subActivities!
+          .filter((s) => s.title.trim().length > 0)
+          .map((s, idx) => ({
+            user_id: userId,
+            task_id: t.id,
+            title: s.title.trim(),
+            duration_minutes: s.duration_minutes ?? null,
+            notes: s.notes?.trim() || null,
+            is_completed: false,
+            completed_at: null,
+            sort_order: idx + 1,
+          }))
+      );
+      if (subRows.length > 0) {
+        const { error: subErr } = await supabase.from('task_sub_activities').insert(subRows);
+        if (subErr) return { tasks: createdTasks, error: subErr.message };
+      }
+    }
+    return { tasks: createdTasks, error: null };
   }
 
   const groupId = crypto.randomUUID();
@@ -93,7 +120,28 @@ export async function createTasksWithRecurrence(
     .select('*');
 
   if (error) return { tasks: [], error: formatSupabaseTaskError(error) };
-  return { tasks: (data ?? []) as Task[], error: null };
+  const createdTasks = (data ?? []) as Task[];
+  if (createdTasks.length > 0 && input.subActivities && input.subActivities.length > 0) {
+    const subRows = createdTasks.flatMap((t) =>
+      input.subActivities!
+        .filter((s) => s.title.trim().length > 0)
+        .map((s, idx) => ({
+          user_id: userId,
+          task_id: t.id,
+          title: s.title.trim(),
+          duration_minutes: s.duration_minutes ?? null,
+          notes: s.notes?.trim() || null,
+          is_completed: false,
+          completed_at: null,
+          sort_order: idx + 1,
+        }))
+    );
+    if (subRows.length > 0) {
+      const { error: subErr } = await supabase.from('task_sub_activities').insert(subRows);
+      if (subErr) return { tasks: createdTasks, error: subErr.message };
+    }
+  }
+  return { tasks: createdTasks, error: null };
 }
 
 export async function updateExistingTask(
@@ -125,6 +173,19 @@ export async function updateExistingTask(
     .single();
 
   if (error) return { task: null, error: formatSupabaseTaskError(error) };
+
+  if (input.subActivities !== undefined) {
+    const { error: syncErr } = await syncTaskSubActivities(
+      supabase,
+      userId,
+      taskId,
+      input.subActivities
+    );
+    if (syncErr) {
+      return { task: data as Task, error: syncErr };
+    }
+  }
+
   return { task: data as Task, error: null };
 }
 
@@ -370,6 +431,33 @@ export async function rescheduleTaskPreservingHistory(
       newTask: null,
       error: newErr.message,
     };
+  }
+
+  // Copy sub-activities (starting unchecked) onto the newly rescheduled task
+  if (newTask) {
+    const { data: origSubs } = await supabase
+      .from('task_sub_activities')
+      .select('*')
+      .eq('task_id', originalTask.id)
+      .eq('user_id', userId)
+      .order('sort_order', { ascending: true });
+
+    const subs = (origSubs ?? []) as TaskSubActivity[];
+    if (subs.length > 0 && subs.every((s) => s.task_id === originalTask.id)) {
+      await supabase.from('task_sub_activities').insert(
+        subs.map((s, idx) => ({
+          user_id: userId,
+          task_id: (newTask as Task).id,
+          routine_sub_activity_id: s.routine_sub_activity_id,
+          title: s.title,
+          duration_minutes: s.duration_minutes,
+          notes: s.notes,
+          is_completed: false,
+          completed_at: null,
+          sort_order: s.sort_order ?? idx + 1,
+        }))
+      );
+    }
   }
 
   return {

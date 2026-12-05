@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { Plus_Jakarta_Sans, JetBrains_Mono } from 'next/font/google';
-import { Toaster } from 'sonner';
-import { ThemeProvider } from '@/components/theme-provider';
+import { ThemeProvider, ThemedToaster } from '@/components/theme-provider';
 import './globals.css';
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -37,16 +36,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           disableTransitionOnChange
         >
           {children}
-          <Toaster
-            position="bottom-right"
-            toastOptions={{
-              classNames: {
-                toast:
-                  'bg-card text-card-foreground border border-border shadow-lg rounded-xl',
-                description: 'text-muted-foreground',
-              },
-            }}
-          />
+          <ThemedToaster />
         </ThemeProvider>
       </body>
     </html>

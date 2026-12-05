@@ -9,7 +9,7 @@ import { AlertTriangle, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { resetPasswordSchema } from '@/lib/validations';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -107,11 +107,11 @@ export default function ResetPasswordPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="flex justify-center gap-2">
-          <Link href="/forgot-password">
-            <Button>Request New Link</Button>
+          <Link href="/forgot-password" className={buttonVariants()}>
+            Request New Link
           </Link>
-          <Link href="/login">
-            <Button variant="outline">Back to Login</Button>
+          <Link href="/login" className={buttonVariants({ variant: 'outline' })}>
+            Back to Login
           </Link>
         </CardContent>
       </Card>

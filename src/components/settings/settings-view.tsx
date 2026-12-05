@@ -1,18 +1,25 @@
 'use client';
 
 import { useState, useSyncExternalStore } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   Bell,
+  BookOpen,
+  Check,
   Download,
   Info,
   Loader2,
   LogOut,
+  Monitor,
+  Moon,
   Plus,
+  RotateCcw,
   Save,
+  Sun,
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -20,13 +27,14 @@ import { createClient } from '@/lib/supabase/client';
 import { CUSTOM_CATEGORY_PALETTE } from '@/lib/constants';
 import { profileSchema } from '@/lib/validations';
 import { generateProductivityCsv } from '@/lib/analytics';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { CategoryBadge } from '@/components/tasks/task-status-badge';
+import { cn } from '@/lib/utils';
 import type {
   DailyReflection,
   Profile,
@@ -66,11 +74,20 @@ export function SettingsView({
   categoriesSchemaReady = true,
 }: SettingsViewProps) {
   const router = useRouter();
-  const { setTheme } = useTheme();
+  const { theme, resolvedTheme, setTheme } = useTheme();
+
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
 
   const [themePref, setThemePref] = useState<'light' | 'dark' | 'system'>(
     initialSettings?.theme ?? 'system'
   );
+  const activeTheme = mounted
+    ? ((theme as 'light' | 'dark' | 'system') ?? themePref)
+    : themePref;
   const [timeFormat, setTimeFormat] = useState<'12h' | '24h'>(
     initialSettings?.time_format ?? '12h'
   );
@@ -229,13 +246,39 @@ export function SettingsView({
     setBrowserNotifs(nextVal);
   }
 
+  async function handleAppearanceChange(nextTheme: 'light' | 'dark' | 'system') {
+    setThemePref(nextTheme);
+    setTheme(nextTheme);
+
+    const supabase = createClient();
+    const { error } = await supabase
+      .from('user_settings')
+      .upsert({ user_id: userId, theme: nextTheme }, { onConflict: 'user_id' });
+
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+
+    toast.success(
+      nextTheme === 'system'
+        ? 'Appearance set to System Default'
+        : `Switched to ${nextTheme === 'dark' ? 'Dark' : 'Light'} Mode`
+    );
+    router.refresh();
+  }
+
   async function handleSaveSettings() {
     setSavingSettings(true);
+    const activeChoice =
+      mounted && (theme === 'light' || theme === 'dark' || theme === 'system')
+        ? theme
+        : themePref;
     const supabase = createClient();
     const { error } = await supabase.from('user_settings').upsert(
       {
         user_id: userId,
-        theme: themePref,
+        theme: activeChoice,
         time_format: timeFormat,
         timezone,
         default_reminder_minutes: defaultReminder,
@@ -253,7 +296,7 @@ export function SettingsView({
       return;
     }
 
-    setTheme(themePref);
+    setTheme(activeChoice);
     toast.success('Preferences saved');
     router.refresh();
   }
@@ -420,32 +463,104 @@ export function SettingsView({
         </CardContent>
       </Card>
 
+      {/* Appearance */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Appearance</CardTitle>
+          <CardDescription>
+            Choose Light Mode, Dark Mode, or System Default. Changes apply immediately and persist
+            across sessions.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" role="radiogroup" aria-label="Appearance theme">
+            {(
+              [
+                {
+                  value: 'light',
+                  label: 'Light',
+                  description: 'Warm cream workspace for bright environments',
+                  icon: Sun,
+                },
+                {
+                  value: 'dark',
+                  label: 'Dark',
+                  description: 'Low-glare dark slate interface with warm accents',
+                  icon: Moon,
+                },
+                {
+                  value: 'system',
+                  label: 'System',
+                  description: 'Automatically match your OS appearance',
+                  icon: Monitor,
+                },
+              ] as const
+            ).map((option) => {
+              const Icon = option.icon;
+              const isSelected = activeTheme === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  onClick={() => void handleAppearanceChange(option.value)}
+                  className={cn(
+                    'rounded-xl border p-4 text-left transition-all cursor-pointer flex flex-col justify-between gap-2',
+                    isSelected
+                      ? 'border-primary bg-primary/8 ring-1 ring-primary'
+                      : 'border-border bg-background/60 hover:bg-accent/60'
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={cn(
+                          'flex h-8 w-8 items-center justify-center rounded-lg border',
+                          isSelected
+                            ? 'bg-primary text-primary-foreground border-primary'
+                            : 'bg-secondary text-foreground border-border'
+                        )}
+                      >
+                        <Icon className="h-4 w-4" />
+                      </span>
+                      <span className="font-semibold text-sm">{option.label}</span>
+                    </div>
+                    {isSelected && (
+                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                        <Check className="h-3 w-3" />
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    {option.description}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+          {mounted && (
+            <p className="text-xs text-muted-foreground">
+              Active theme:{' '}
+              <span className="font-medium text-foreground capitalize">{activeTheme}</span>
+              {activeTheme === 'system' && resolvedTheme ? (
+                <span className="capitalize"> (currently {resolvedTheme})</span>
+              ) : null}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
       {/* Display, Time & Reminder Preferences */}
       <Card>
         <CardHeader>
           <CardTitle>Preferences &amp; Reminders</CardTitle>
           <CardDescription>
-            Customize theme, time format, timezone, and reminder intervals
+            Customize time format, timezone, working hours, and reminder intervals
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="theme_pref">Theme</Label>
-              <Select
-                id="theme_pref"
-                value={themePref}
-                onChange={(e) => {
-                  const val = e.target.value as 'light' | 'dark' | 'system';
-                  setThemePref(val);
-                  setTheme(val);
-                }}
-              >
-                <option value="light">Warm Cream (Light)</option>
-                <option value="dark">Deep Espresso (Dark)</option>
-                <option value="system">System Default</option>
-              </Select>
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
 
             <div className="space-y-1.5">
               <Label htmlFor="time_format">Time Format</Label>
@@ -571,6 +686,29 @@ export function SettingsView({
               <Save className="h-4 w-4" /> Save Preferences
             </Button>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Help & Interactive Tour */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Help &amp; User Guide</CardTitle>
+          <CardDescription>
+            Search step-by-step feature guides, try the interactive sandbox, or replay the
+            first-time walkthrough
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap items-center gap-3">
+          <Link href="/help" className={buttonVariants({ variant: 'outline' })}>
+            <BookOpen className="h-4 w-4" /> Open Help Center
+          </Link>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => window.dispatchEvent(new CustomEvent('disciplinex:restart-walkthrough'))}
+          >
+            <RotateCcw className="h-4 w-4" /> Restart Interactive Walkthrough
+          </Button>
         </CardContent>
       </Card>
 

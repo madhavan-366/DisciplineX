@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { ArrowRight, CheckCircle2, Clock, Coffee, Repeat } from 'lucide-react';
 import { createClient } from '@/lib/supabase/server';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
+import { ThemeSwitcherMenu } from '@/components/theme-toggle';
 
 async function HomeContent() {
   if (!isSupabaseConfigured()) {
@@ -74,6 +75,7 @@ async function HomeContent() {
             <span className="font-semibold tracking-tight text-lg">DisciplineX</span>
           </div>
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <ThemeSwitcherMenu />
             <Link
               href="/login"
               className="whitespace-nowrap text-sm font-medium text-muted-foreground hover:text-foreground transition-colors px-2.5 sm:px-3 py-1.5"
