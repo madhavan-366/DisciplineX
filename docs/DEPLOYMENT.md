@@ -24,8 +24,10 @@ Open **SQL Editor -> New Query** in your Supabase Dashboard and execute the migr
    `supabase/migrations/20261205000001_hierarchical_activities_and_weekly_routines.sql`
 5. **Fix `tasks` RLS Self-Recursion (`42P17`)**: Paste and run the full contents of
    `supabase/migrations/20261205000002_fix_tasks_rls_recursion.sql`
+6. **Hardened Split `tasks` RLS Policies**: Paste and run the full contents of
+   `supabase/migrations/20261205000003_tasks_rls_split_and_hardening.sql`
 
-> **Safety Note:** Never drop existing tables, truncate rows, or reset your project. All 5 migrations are additive/idempotent. If a migration was already applied, do not wipe data—run only the missing or newer migration script(s).
+> **Safety Note:** Never drop existing tables, truncate rows, or reset your project. All 6 migrations are additive/idempotent. If a migration was already applied, do not wipe data—run only the missing or newer migration script(s).
 
 Verify in **Database -> Tables** (or via SQL Editor) that RLS is enabled on all 14 user tables: `profiles`, `user_settings`, `task_categories`, `routines`, `routine_activities`, `routine_sub_activities`, `tasks`, `task_sub_activities`, `task_completion_records`, `daily_goals`, `daily_reflections`, `habits`, `habit_completions`, and `notifications`.
 
