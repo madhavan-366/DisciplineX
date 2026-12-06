@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
-import { computeMonthlyAnalytics } from '@/lib/analytics';
+import { computeDailyProductivity, computeMonthlyAnalytics } from '@/lib/analytics';
 import {
   getDisplayTaskStatus,
   getTaskIntervalEpochMinutes,
@@ -154,6 +154,11 @@ export function CalendarView({
       .filter((t) => t.task_date === selectedDate && !t.is_rescheduled)
       .sort((a, b) => getTaskIntervalEpochMinutes(a).start - getTaskIntervalEpochMinutes(b).start);
   }, [tasks, selectedDate]);
+
+  const selectedDayStats = useMemo(
+    () => computeDailyProductivity(selectedDayTasks, now, timezone),
+    [selectedDayTasks, now, timezone]
+  );
 
   async function handleToggleCheck(task: Task, checked: boolean) {
     setTasks((prev) =>
@@ -320,13 +325,22 @@ export function CalendarView({
                 const isSelected = dStr === selectedDate;
                 const isToday = dStr === todayStr;
 
+                const highlightItem =
+                  dayItems.find((t) => t.title.toLowerCase().includes('workout')) ?? dayItems[0];
+                const hasFaceCare = dayItems.some((t) =>
+                  (t.description ?? '').toLowerCase().includes('face mask')
+                );
+                const hasScalpCare = dayItems.some((t) =>
+                  (t.description ?? '').toLowerCase().includes('scalp massage')
+                );
+
                 return (
                   <button
                     key={dStr}
                     type="button"
                     onClick={() => setSelectedDate(dStr)}
                     className={cn(
-                      'min-h-[84px] rounded-xl border p-2 text-left flex flex-col justify-between transition-colors hover:bg-accent/50 cursor-pointer',
+                      'min-h-[88px] rounded-xl border p-2 text-left flex flex-col justify-between transition-colors hover:bg-accent/50 cursor-pointer',
                       !inMonth && 'opacity-35 bg-secondary/30',
                       isSelected
                         ? 'border-primary bg-secondary/60 ring-1 ring-primary'
@@ -345,7 +359,7 @@ export function CalendarView({
 
                     {dayItems.length > 0 && (
                       <div className="space-y-1">
-                        <div className="flex flex-wrap gap-1">
+                        <div className="flex flex-wrap items-center gap-1">
                           {comp > 0 && (
                             <span
                               className="h-2 w-2 rounded-full bg-success"
@@ -364,9 +378,19 @@ export function CalendarView({
                               title={`${miss} missed`}
                             />
                           )}
+                          {hasFaceCare && (
+                            <span className="text-[9px] rounded bg-secondary px-1 text-muted-foreground">
+                              Face
+                            </span>
+                          )}
+                          {hasScalpCare && (
+                            <span className="text-[9px] rounded bg-secondary px-1 text-muted-foreground">
+                              Scalp
+                            </span>
+                          )}
                         </div>
                         <p className="text-[10px] text-muted-foreground truncate">
-                          {dayItems[0].title}
+                          {highlightItem.title.replace(/^Main Workout\s*[–—-]\s*/i, '')}
                         </p>
                       </div>
                     )}
@@ -387,6 +411,9 @@ export function CalendarView({
               <CardDescription>
                 {selectedDayTasks.length} scheduled activit
                 {selectedDayTasks.length === 1 ? 'y' : 'ies'}
+                {selectedDayTasks.length > 0
+                  ? ` · ${selectedDayStats.completedCount}/${selectedDayStats.totalPlanned} (${selectedDayStats.completionPercentage}%)`
+                  : ''}
               </CardDescription>
             </div>
             <Button
@@ -399,7 +426,7 @@ export function CalendarView({
               <Plus className="h-3.5 w-3.5" /> Add Activity
             </Button>
           </CardHeader>
-          <CardContent className="space-y-2.5">
+          <CardContent className="space-y-2.5 max-h-[760px] overflow-y-auto">
             {selectedDayTasks.length === 0 ? (
               <div className="rounded-xl border border-dashed border-border p-6 text-center space-y-2">
                 <p className="text-xs text-muted-foreground">

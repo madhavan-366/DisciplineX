@@ -211,6 +211,52 @@ async function insertSubActivitiesForRoutineActivities(
   return { subActivities: (data ?? []) as RoutineSubActivity[], error: null };
 }
 
+const SUPABASE_UPSERT_CHUNK_SIZE = 150;
+const SUPABASE_IN_CHUNK_SIZE = 80;
+
+async function insertMissingRoutineTaskRows(
+  supabase: SupabaseClient,
+  userId: string,
+  rows: ReturnType<typeof buildRoutineGeneratedTaskRows>
+): Promise<{ tasks: Task[]; error: string | null }> {
+  if (rows.length === 0) return { tasks: [], error: null };
+
+  const activityIds = Array.from(new Set(rows.map((r) => r.routine_activity_id)));
+  const existingKeys = new Set<string>();
+
+  for (let i = 0; i < activityIds.length; i += SUPABASE_IN_CHUNK_SIZE) {
+    const chunk = activityIds.slice(i, i + SUPABASE_IN_CHUNK_SIZE);
+    const { data: existingRows, error: exErr } = await supabase
+      .from('tasks')
+      .select('routine_activity_id, task_date')
+      .eq('user_id', userId)
+      .in('routine_activity_id', chunk);
+    if (exErr) return { tasks: [], error: exErr.message };
+    for (const r of (existingRows ?? []) as Array<{
+      routine_activity_id: string | null;
+      task_date: string;
+    }>) {
+      if (r.routine_activity_id) {
+        existingKeys.add(`${r.routine_activity_id}|${r.task_date}`);
+      }
+    }
+  }
+
+  const missingRows = rows.filter(
+    (r) => !existingKeys.has(`${r.routine_activity_id}|${r.task_date}`)
+  );
+  if (missingRows.length === 0) return { tasks: [], error: null };
+
+  const createdTasks: Task[] = [];
+  for (let i = 0; i < missingRows.length; i += SUPABASE_UPSERT_CHUNK_SIZE) {
+    const chunk = missingRows.slice(i, i + SUPABASE_UPSERT_CHUNK_SIZE);
+    const { data, error } = await supabase.from('tasks').insert(chunk).select('*');
+    if (error) return { tasks: createdTasks, error: error.message };
+    if (data) createdTasks.push(...(data as Task[]));
+  }
+  return { tasks: createdTasks, error: null };
+}
+
 async function insertTaskSubActivitiesForTasks(
   supabase: SupabaseClient,
   userId: string,
@@ -225,13 +271,39 @@ async function insertTaskSubActivitiesForTasks(
 
   if (rows.length === 0) return { count: 0, error: null };
 
-  const { error } = await supabase.from('task_sub_activities').upsert(rows, {
-    onConflict: 'task_id,routine_sub_activity_id',
-    ignoreDuplicates: true,
-  });
+  const taskIds = Array.from(new Set(rows.map((r) => r.task_id)));
+  const existingKeys = new Set<string>();
 
-  if (error) return { count: 0, error: error.message };
-  return { count: rows.length, error: null };
+  for (let i = 0; i < taskIds.length; i += SUPABASE_IN_CHUNK_SIZE) {
+    const chunk = taskIds.slice(i, i + SUPABASE_IN_CHUNK_SIZE);
+    const { data: existingSubs, error: exErr } = await supabase
+      .from('task_sub_activities')
+      .select('task_id, routine_sub_activity_id')
+      .eq('user_id', userId)
+      .in('task_id', chunk);
+    if (exErr) return { count: 0, error: exErr.message };
+    for (const s of (existingSubs ?? []) as Array<{
+      task_id: string;
+      routine_sub_activity_id: string | null;
+    }>) {
+      if (s.routine_sub_activity_id) {
+        existingKeys.add(`${s.task_id}|${s.routine_sub_activity_id}`);
+      }
+    }
+  }
+
+  const missingRows = rows.filter(
+    (r) => !existingKeys.has(`${r.task_id}|${r.routine_sub_activity_id}`)
+  );
+  if (missingRows.length === 0) return { count: 0, error: null };
+
+  for (let i = 0; i < missingRows.length; i += SUPABASE_UPSERT_CHUNK_SIZE) {
+    const chunk = missingRows.slice(i, i + SUPABASE_UPSERT_CHUNK_SIZE);
+    const { error } = await supabase.from('task_sub_activities').insert(chunk);
+    if (error) return { count: 0, error: error.message };
+  }
+
+  return { count: missingRows.length, error: null };
 }
 
 /**
@@ -332,18 +404,15 @@ export async function createRoutineAndGenerateTasks(
 
   let createdTasks: Task[] = [];
   if (rows.length > 0) {
-    const { data: insertedTasks, error: tErr } = await supabase
-      .from('tasks')
-      .upsert(rows, {
-        onConflict: 'user_id,routine_activity_id,task_date',
-        ignoreDuplicates: true,
-      })
-      .select('*');
-
+    const { tasks: insertedTasks, error: tErr } = await insertMissingRoutineTaskRows(
+      supabase,
+      userId,
+      rows
+    );
     if (tErr) {
-      return { routine, generatedCount: 0, subActivityCount: 0, error: tErr.message };
+      return { routine, generatedCount: 0, subActivityCount: 0, error: tErr };
     }
-    createdTasks = (insertedTasks ?? []) as Task[];
+    createdTasks = insertedTasks;
   }
 
   const { count: subCount, error: taskSubErr } = await insertTaskSubActivitiesForTasks(
@@ -430,12 +499,13 @@ export async function updateRoutineAndApplyFutureTasks(
       .map((t) => t.id);
 
     const protectedTaskIds = new Set<string>();
-    if (candidateIdsToInspect.length > 0) {
+    for (let i = 0; i < candidateIdsToInspect.length; i += SUPABASE_IN_CHUNK_SIZE) {
+      const idChunk = candidateIdsToInspect.slice(i, i + SUPABASE_IN_CHUNK_SIZE);
       const { data: completedSubRows } = await supabase
         .from('task_sub_activities')
         .select('task_id')
         .eq('user_id', userId)
-        .in('task_id', candidateIdsToInspect)
+        .in('task_id', idChunk)
         .eq('is_completed', true);
 
       for (const row of (completedSubRows ?? []) as Array<{ task_id: string }>) {
@@ -444,21 +514,33 @@ export async function updateRoutineAndApplyFutureTasks(
     }
 
     // Delete future uncompleted non-exception tasks (excluding any with completed sub-activities)
-    let delQuery = supabase
-      .from('tasks')
-      .delete()
-      .eq('user_id', userId)
-      .eq('routine_id', routineId)
-      .gte('task_date', effectiveApplyDate)
-      .neq('status', 'Completed')
-      .eq('is_routine_exception', false);
-
-    if (protectedTaskIds.size > 0) {
-      delQuery = delQuery.not('id', 'in', `(${Array.from(protectedTaskIds).join(',')})`);
+    if (protectedTaskIds.size === 0) {
+      const { error: delFutureErr } = await supabase
+        .from('tasks')
+        .delete()
+        .eq('user_id', userId)
+        .eq('routine_id', routineId)
+        .gte('task_date', effectiveApplyDate)
+        .neq('status', 'Completed')
+        .eq('is_routine_exception', false);
+      if (delFutureErr) {
+        return { generatedCount: 0, subActivityCount: 0, error: delFutureErr.message };
+      }
+    } else {
+      const deletableIds = candidateIdsToInspect.filter((id) => !protectedTaskIds.has(id));
+      for (let i = 0; i < deletableIds.length; i += SUPABASE_IN_CHUNK_SIZE) {
+        const idChunk = deletableIds.slice(i, i + SUPABASE_IN_CHUNK_SIZE);
+        const { error: delFutureErr } = await supabase
+          .from('tasks')
+          .delete()
+          .eq('user_id', userId)
+          .eq('routine_id', routineId)
+          .in('id', idChunk);
+        if (delFutureErr) {
+          return { generatedCount: 0, subActivityCount: 0, error: delFutureErr.message };
+        }
+      }
     }
-
-    const { error: delFutureErr } = await delQuery;
-    if (delFutureErr) return { generatedCount: 0, subActivityCount: 0, error: delFutureErr.message };
   }
 
   // Fetch existing routine_activities so matching IDs can be updated in place (preserving FK links on preserved tasks)
@@ -641,15 +723,13 @@ export async function updateRoutineAndApplyFutureTasks(
 
   let createdTasks: Task[] = [];
   if (candidateRows.length > 0) {
-    const { data: upserted, error: upsertErr } = await supabase
-      .from('tasks')
-      .upsert(candidateRows, {
-        onConflict: 'user_id,routine_activity_id,task_date',
-        ignoreDuplicates: true,
-      })
-      .select('*');
-    if (upsertErr) return { generatedCount: 0, subActivityCount: 0, error: upsertErr.message };
-    createdTasks = (upserted ?? []) as Task[];
+    const { tasks: upserted, error: upsertErr } = await insertMissingRoutineTaskRows(
+      supabase,
+      userId,
+      candidateRows
+    );
+    if (upsertErr) return { generatedCount: 0, subActivityCount: 0, error: upsertErr };
+    createdTasks = upserted;
   }
 
   const { count: subCount, error: taskSubErr } = await insertTaskSubActivitiesForTasks(
@@ -712,19 +792,15 @@ export async function generateRoutineTasksForRange(
     return { generatedCount: 0, subActivityCount: 0, error: null };
   }
 
-  const { data: insertedTasks, error: tErr } = await supabase
-    .from('tasks')
-    .upsert(candidateRows, {
-      onConflict: 'user_id,routine_activity_id,task_date',
-      ignoreDuplicates: true,
-    })
-    .select('*');
+  const { tasks: createdTasks, error: tErr } = await insertMissingRoutineTaskRows(
+    supabase,
+    userId,
+    candidateRows
+  );
 
   if (tErr) {
-    return { generatedCount: 0, subActivityCount: 0, error: tErr.message };
+    return { generatedCount: 0, subActivityCount: 0, error: tErr };
   }
-
-  const createdTasks = (insertedTasks ?? []) as Task[];
   const { count: subCount, error: subErr } = await insertTaskSubActivitiesForTasks(
     supabase,
     userId,

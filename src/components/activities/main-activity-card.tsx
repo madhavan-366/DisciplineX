@@ -26,6 +26,7 @@ import {
   getDisplayTaskStatus,
   getTaskDurationMinutes,
 } from '@/lib/scheduling';
+import { PLACEMENT_STUDY_TOPIC_PRESETS } from '@/lib/master-schedule-dec2026';
 import {
   addTaskSubActivity,
   deleteTaskSubActivity,
@@ -648,6 +649,32 @@ export function MainActivityCard({
               onSubmit={(e) => void handleAddSubActivity(e)}
               className="rounded-lg border border-primary/40 bg-card p-2.5 space-y-2"
             >
+              {(task.title.toLowerCase().includes('placement') ||
+                task.category === 'Learning' ||
+                task.category === 'Projects') && (
+                <div className="space-y-1">
+                  <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Quick-pick study topic for {task.task_date}
+                  </p>
+                  <div className="flex flex-wrap gap-1">
+                    {PLACEMENT_STUDY_TOPIC_PRESETS.map((topic) => (
+                      <button
+                        key={topic}
+                        type="button"
+                        onClick={() => setNewSubTitle(topic)}
+                        className={cn(
+                          'rounded-md border px-2 py-0.5 text-[11px] transition-colors cursor-pointer',
+                          newSubTitle === topic
+                            ? 'bg-primary text-primary-foreground border-primary'
+                            : 'bg-secondary/60 border-border text-foreground hover:bg-accent'
+                        )}
+                      >
+                        {topic}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <Input
                   value={newSubTitle}

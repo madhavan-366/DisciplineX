@@ -41,6 +41,10 @@ import {
   validateTaskTimeRange,
 } from '@/lib/scheduling';
 import {
+  DECEMBER_2026_ROUTINE_NAME,
+  ensureDecember2026MasterRoutine,
+} from '@/lib/master-schedule-dec2026';
+import {
   createRoutineAndGenerateTasks,
   deleteRoutineWithOption,
   generateRoutineTasksForRange,
@@ -157,6 +161,9 @@ export function RoutinesView({
   const [copyTargets, setCopyTargets] = useState<number[]>([]);
   const [applyScope, setApplyScope] = useState<RoutineApplyScope>('today');
   const [saving, setSaving] = useState(false);
+  const [importingMaster, setImportingMaster] = useState(false);
+  const [cardWeekdayByRoutine, setCardWeekdayByRoutine] = useState<Record<string, number>>({});
+  const [expandedAllDaysByRoutine, setExpandedAllDaysByRoutine] = useState<Record<string, boolean>>({});
 
   // Generate for Month / Range Dialog on existing routine
   const [generateTarget, setGenerateTarget] = useState<Routine | null>(null);
@@ -405,6 +412,79 @@ export function RoutinesView({
     const [moved] = current.splice(subIdx, 1);
     current.splice(target, 0, moved);
     updateMainActivity(dow, actIdx, { sub_activities: current });
+  }
+
+  const hasDecemberMaster = useMemo(
+    () => routines.some((r) => r.name === DECEMBER_2026_ROUTINE_NAME),
+    [routines]
+  );
+
+  const defaultPreviewDow = useMemo(() => parseISO(todayStr).getDay(), [todayStr]);
+
+  async function handleImportDecemberMaster() {
+    setImportingMaster(true);
+    const supabase = createClient();
+    const res = await ensureDecember2026MasterRoutine(supabase, userId);
+    setImportingMaster(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success(
+      res.created
+        ? `Added "${DECEMBER_2026_ROUTINE_NAME}" (${res.generatedCount} activities across Dec 1–31, 2026).`
+        : res.generatedCount > 0
+          ? `Topped up ${res.generatedCount} missing activities in "${DECEMBER_2026_ROUTINE_NAME}".`
+          : `"${DECEMBER_2026_ROUTINE_NAME}" is already up to date.`
+    );
+    await reloadAll();
+  }
+
+  function syncActivityAcrossAllWeekdays(sourceDow: number, idx: number) {
+    const sourceAct = weekdayActivities[sourceDow]?.[idx];
+    if (!sourceAct) return;
+    const matchStart = sourceAct.start_time.slice(0, 5);
+
+    setWeekdayActivities((prev) => {
+      const next = { ...prev };
+      for (const targetDow of [0, 1, 2, 3, 4, 5, 6]) {
+        if (targetDow === sourceDow) continue;
+        const targetList = [...(next[targetDow] ?? [])];
+        const matchIdx = targetList.findIndex(
+          (item) => item.start_time.slice(0, 5) === matchStart
+        );
+
+        const clonedSubs = (sourceAct.sub_activities ?? []).map((s) => ({
+          ...s,
+          id: undefined,
+        }));
+
+        if (matchIdx >= 0) {
+          const existingTarget = targetList[matchIdx];
+          targetList[matchIdx] = {
+            ...sourceAct,
+            id: existingTarget.id,
+            weekday: targetDow,
+            repeat_pattern: 'custom',
+            repeat_days: [targetDow],
+            sub_activities: clonedSubs,
+          };
+        } else {
+          targetList.push({
+            ...sourceAct,
+            id: undefined,
+            weekday: targetDow,
+            repeat_pattern: 'custom',
+            repeat_days: [targetDow],
+            sub_activities: clonedSubs,
+          });
+        }
+        next[targetDow] = targetList;
+      }
+      return next;
+    });
+
+    toast.success(`Synced "${sourceAct.title || 'activity'}" across all 7 weekdays`);
   }
 
   function handleCopyWeekdaySchedule() {
@@ -677,9 +757,25 @@ export function RoutinesView({
             generate your schedule across any month or date range.
           </p>
         </div>
-        <Button onClick={openNewRoutine} disabled={schemaMissing}>
-          <Plus className="h-4 w-4" /> Create Weekly Routine
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {!hasDecemberMaster && (
+            <Button
+              variant="outline"
+              onClick={() => void handleImportDecemberMaster()}
+              disabled={schemaMissing || importingMaster}
+            >
+              {importingMaster ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <CalendarPlus className="h-4 w-4" />
+              )}
+              Load Dec 2026 Master Schedule
+            </Button>
+          )}
+          <Button onClick={openNewRoutine} disabled={schemaMissing}>
+            <Plus className="h-4 w-4" /> Create Weekly Routine
+          </Button>
+        </div>
       </div>
 
       {schemaMissing && (
@@ -793,69 +889,125 @@ export function RoutinesView({
                   )}
 
                   {/* Weekday-by-Weekday Summary */}
-                  <div className="space-y-2">
-                    {WEEKDAY_ORDER_MON_FIRST.map((w) => {
-                      const dayActs = routineActs
-                        .filter((a) => {
-                          if (a.weekday !== null && a.weekday !== undefined) {
-                            return a.weekday === w.dow;
-                          }
-                          if (a.repeat_pattern === 'daily') return true;
-                          if (a.repeat_pattern === 'weekdays') return w.dow >= 1 && w.dow <= 5;
-                          if (a.repeat_pattern === 'weekends') return w.dow === 0 || w.dow === 6;
-                          return a.repeat_days.includes(w.dow);
-                        })
-                        .sort((a, b) => a.start_time.localeCompare(b.start_time));
+                  {(() => {
+                    const showAllDays = expandedAllDaysByRoutine[routine.id] ?? false;
+                    const selectedDow = cardWeekdayByRoutine[routine.id] ?? defaultPreviewDow;
+                    const visibleWeekdays = showAllDays
+                      ? WEEKDAY_ORDER_MON_FIRST
+                      : WEEKDAY_ORDER_MON_FIRST.filter((w) => w.dow === selectedDow);
 
-                      if (dayActs.length === 0) return null;
-
-                      return (
-                        <div
-                          key={w.dow}
-                          className="rounded-lg border border-border bg-background/60 p-2.5 space-y-1.5"
-                        >
-                          <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
-                            {w.full}
-                          </p>
-                          <div className="space-y-1.5">
-                            {dayActs.map((act) => {
-                              const actSubs = subsByActivityId.get(act.id) ?? [];
-                              const dur = getTaskDurationMinutes(
-                                act.start_time,
-                                act.end_time,
-                                act.crosses_midnight
-                              );
-
+                    return (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap gap-1">
+                            {WEEKDAY_ORDER_MON_FIRST.map((w) => {
+                              const isActive = !showAllDays && selectedDow === w.dow;
                               return (
-                                <div
-                                  key={`${w.dow}-${act.id}`}
-                                  className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                                <button
+                                  key={w.dow}
+                                  type="button"
+                                  onClick={() => {
+                                    setExpandedAllDaysByRoutine((prev) => ({
+                                      ...prev,
+                                      [routine.id]: false,
+                                    }));
+                                    setCardWeekdayByRoutine((prev) => ({
+                                      ...prev,
+                                      [routine.id]: w.dow,
+                                    }));
+                                  }}
+                                  className={cn(
+                                    'rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer',
+                                    isActive
+                                      ? 'bg-primary text-primary-foreground border-primary'
+                                      : 'bg-card border-border text-muted-foreground hover:bg-accent'
+                                  )}
                                 >
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <span className="font-mono text-muted-foreground tabular-nums">
-                                      {formatTimeDisplay(act.start_time, timeFormat)}–
-                                      {formatTimeDisplay(act.end_time, timeFormat)} (
-                                      {formatMinutesLabel(dur)})
-                                    </span>
-                                    <span className="font-medium truncate">{act.title}</span>
-                                  </div>
-                                  <div className="flex items-center gap-1.5">
-                                    <CategoryBadge category={act.category} />
-                                    {actSubs.length > 0 && (
-                                      <Badge variant="secondary" className="text-[10px]">
-                                        <ListChecks className="h-3 w-3 mr-1" />
-                                        {actSubs.length} step{actSubs.length === 1 ? '' : 's'}
-                                      </Badge>
-                                    )}
-                                  </div>
-                                </div>
+                                  {w.short}
+                                </button>
                               );
                             })}
                           </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedAllDaysByRoutine((prev) => ({
+                                ...prev,
+                                [routine.id]: !showAllDays,
+                              }))
+                            }
+                            className="text-[11px] font-medium text-primary hover:underline cursor-pointer"
+                          >
+                            {showAllDays ? 'Single day view' : 'Show all 7 days'}
+                          </button>
                         </div>
-                      );
-                    })}
-                  </div>
+
+                        <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+                          {visibleWeekdays.map((w) => {
+                            const dayActs = routineActs
+                              .filter((a) => {
+                                if (a.weekday !== null && a.weekday !== undefined) {
+                                  return a.weekday === w.dow;
+                                }
+                                if (a.repeat_pattern === 'daily') return true;
+                                if (a.repeat_pattern === 'weekdays') return w.dow >= 1 && w.dow <= 5;
+                                if (a.repeat_pattern === 'weekends') return w.dow === 0 || w.dow === 6;
+                                return a.repeat_days.includes(w.dow);
+                              })
+                              .sort((a, b) => a.start_time.localeCompare(b.start_time));
+
+                            if (dayActs.length === 0) return null;
+
+                            return (
+                              <div
+                                key={w.dow}
+                                className="rounded-lg border border-border bg-background/60 p-2.5 space-y-1.5"
+                              >
+                                <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+                                  {w.full} ({dayActs.length})
+                                </p>
+                                <div className="space-y-1.5">
+                                  {dayActs.map((act) => {
+                                    const actSubs = subsByActivityId.get(act.id) ?? [];
+                                    const dur = getTaskDurationMinutes(
+                                      act.start_time,
+                                      act.end_time,
+                                      act.crosses_midnight
+                                    );
+
+                                    return (
+                                      <div
+                                        key={`${w.dow}-${act.id}`}
+                                        className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                                      >
+                                        <div className="flex items-center gap-2 min-w-0">
+                                          <span className="font-mono text-muted-foreground tabular-nums">
+                                            {formatTimeDisplay(act.start_time, timeFormat)}–
+                                            {formatTimeDisplay(act.end_time, timeFormat)} (
+                                            {formatMinutesLabel(dur)})
+                                          </span>
+                                          <span className="font-medium truncate">{act.title}</span>
+                                        </div>
+                                        <div className="flex items-center gap-1.5">
+                                          <CategoryBadge category={act.category} />
+                                          {actSubs.length > 0 && (
+                                            <Badge variant="secondary" className="text-[10px]">
+                                              <ListChecks className="h-3 w-3 mr-1" />
+                                              {actSubs.length} step{actSubs.length === 1 ? '' : 's'}
+                                            </Badge>
+                                          )}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </CardContent>
               </Card>
             );
@@ -1271,16 +1423,28 @@ export function RoutinesView({
                             {activeWeekdayLabel} · Main Activity #{idx + 1} (
                             {formatMinutesLabel(actDuration)})
                           </span>
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="ghost"
-                            className="h-7 w-7 text-destructive"
-                            onClick={() => removeMainActivity(activeWeekday, idx)}
-                            aria-label={`Remove ${activeWeekdayLabel} activity ${idx + 1}`}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                          <div className="flex items-center gap-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 px-2 text-[11px]"
+                              title="Sync this activity to all 7 weekdays without overwriting other activities"
+                              onClick={() => syncActivityAcrossAllWeekdays(activeWeekday, idx)}
+                            >
+                              <Repeat className="h-3 w-3" /> Sync All Days
+                            </Button>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7 text-destructive"
+                              onClick={() => removeMainActivity(activeWeekday, idx)}
+                              aria-label={`Remove ${activeWeekdayLabel} activity ${idx + 1}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

@@ -289,11 +289,9 @@ describe('task CRUD, manual completion undo, routines & authorization scoping (m
         },
       ],
     });
-    const upsertCall = calls.find((c) => c.table === 'tasks' && c.op === 'upsert');
-    expect(upsertCall?.options).toEqual({
-      onConflict: 'user_id,routine_activity_id,task_date',
-      ignoreDuplicates: true,
-    });
+    const taskInsertCall = calls.find((c) => c.table === 'tasks' && c.op === 'insert');
+    expect(Array.isArray(taskInsertCall?.payload)).toBe(true);
+    expect((taskInsertCall?.payload as unknown[]).length).toBe(7);
 
     const { supabase: sb2, calls: calls2 } = createMockSupabase([activities[0]]);
     await updateRoutineAndApplyFutureTasks(

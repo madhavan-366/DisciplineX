@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -340,7 +341,15 @@ function TaskFormBody({
             <Info className="h-3.5 w-3.5 shrink-0 mt-0.5 text-primary" />
             <span className="flex-1">
               This activity came from a Weekly/Monthly Routine. Saving edits here updates only{' '}
-              <strong>{editingTask.task_date}</strong> without changing the weekly template or other dates.
+              <strong>{editingTask.task_date}</strong> without changing the weekly template or other
+              dates.{' '}
+              <Link
+                href="/routines"
+                onClick={() => onOpenChange(false)}
+                className="font-medium text-primary underline underline-offset-2"
+              >
+                Edit entire recurring series
+              </Link>
             </span>
             <HelpTip
               title="What happens when I edit a generated activity?"

@@ -9,6 +9,8 @@ export interface SubActivityDraft {
   sort_order?: number;
 }
 
+const TASK_ID_CHUNK_SIZE = 80;
+
 export async function fetchSubActivitiesForTasks(
   supabase: SupabaseClient,
   userId: string,
@@ -18,27 +20,41 @@ export async function fetchSubActivitiesForTasks(
     return { data: [], error: null, schemaMissing: false };
   }
 
-  const { data, error } = await supabase
-    .from('task_sub_activities')
-    .select('*')
-    .eq('user_id', userId)
-    .in('task_id', taskIds)
-    .order('sort_order', { ascending: true })
-    .order('created_at', { ascending: true });
+  const allRows: TaskSubActivity[] = [];
 
-  if (error) {
-    const schemaMissing =
-      error.code === 'PGRST205' ||
-      error.code === '42P01' ||
-      error.message.includes('task_sub_activities');
-    return {
-      data: [],
-      error: schemaMissing ? null : error.message,
-      schemaMissing,
-    };
+  for (let i = 0; i < taskIds.length; i += TASK_ID_CHUNK_SIZE) {
+    const chunk = taskIds.slice(i, i + TASK_ID_CHUNK_SIZE);
+    const { data, error } = await supabase
+      .from('task_sub_activities')
+      .select('*')
+      .eq('user_id', userId)
+      .in('task_id', chunk)
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true });
+
+    if (error) {
+      const schemaMissing =
+        error.code === 'PGRST205' ||
+        error.code === '42P01' ||
+        error.message.includes('task_sub_activities');
+      return {
+        data: [],
+        error: schemaMissing ? null : error.message,
+        schemaMissing,
+      };
+    }
+
+    if (data) {
+      allRows.push(...(data as TaskSubActivity[]));
+    }
   }
 
-  return { data: (data ?? []) as TaskSubActivity[], error: null, schemaMissing: false };
+  allRows.sort((a, b) => {
+    if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+    return String(a.created_at ?? '').localeCompare(String(b.created_at ?? ''));
+  });
+
+  return { data: allRows, error: null, schemaMissing: false };
 }
 
 async function markParentTaskRoutineExceptionIfLinked(
