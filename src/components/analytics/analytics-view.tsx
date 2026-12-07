@@ -20,6 +20,7 @@ import {
   computeMonthlyAnalytics,
   computeWeeklyAnalytics,
 } from '@/lib/analytics';
+import { isInDecember2026RoutineWindow } from '@/lib/master-schedule-dec2026';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
@@ -109,6 +110,15 @@ export function AnalyticsView({
     () => computeDailyProductivity(tasks, now, timezone),
     [tasks, now, timezone]
   );
+
+  const dec6To31Stats = useMemo(() => {
+    if (!referenceDate.startsWith('2026-12')) return null;
+    const decWindowTasks = tasks.filter(
+      (t) => isInDecember2026RoutineWindow(t.task_date) && !t.is_rescheduled
+    );
+    if (decWindowTasks.length === 0) return null;
+    return computeDailyProductivity(decWindowTasks, now, timezone);
+  }, [tasks, referenceDate, now, timezone]);
 
   const categoryCompletionChartData = useMemo(
     () =>
@@ -443,6 +453,9 @@ export function AnalyticsView({
                 Consistency Score: <strong>{monthly.consistencyScore}%</strong> (days ≥ 70%
                 completion) · {monthly.totalCompleted}/{monthly.totalTasks} tasks ·{' '}
                 {monthly.totalProductiveHours}h / {monthly.totalPlannedHours}h planned
+                {dec6To31Stats
+                  ? ` · Dec 6–31 Routine: ${dec6To31Stats.completedCount}/${dec6To31Stats.totalPlanned} (${dec6To31Stats.completionPercentage}%)`
+                  : ''}
               </CardDescription>
             </div>
             <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">

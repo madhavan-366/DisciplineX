@@ -13,6 +13,7 @@ import {
 import { toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
 import { computeDailyProductivity } from '@/lib/analytics';
+import { isMainWorkoutTitle } from '@/lib/master-schedule-dec2026';
 import {
   getDisplayTaskStatus,
   getTaskIntervalEpochMinutes,
@@ -221,6 +222,20 @@ export function PlannerView({
     [dayTasks, now, timezone]
   );
 
+  const selectedDayWorkout = useMemo(
+    () => dayTasks.find((t) => isMainWorkoutTitle(t.title)) ?? null,
+    [dayTasks]
+  );
+  const selectedDayCare = useMemo(
+    () =>
+      dayTasks.find(
+        (t) =>
+          t.title.toLowerCase().includes('face / scalp care') ||
+          t.title.toLowerCase().includes('hair/face care')
+      ) ?? null,
+    [dayTasks]
+  );
+
   async function handleToggleCheck(task: Task, checked: boolean) {
     setTasks((prev) =>
       prev.map((t) =>
@@ -372,6 +387,22 @@ export function PlannerView({
             </div>
           </div>
           <Progress value={stats.completionPercentage} />
+          {(selectedDayWorkout || selectedDayCare) && (
+            <div className="flex flex-wrap gap-2 pt-1 text-xs">
+              {selectedDayWorkout && (
+                <span className="rounded-md border border-border bg-secondary/50 px-2.5 py-1 text-foreground">
+                  <strong>Workout:</strong>{' '}
+                  {selectedDayWorkout.title.replace(/^(?:Main|Home) Workout\s*[–—-]\s*/i, '')}
+                </span>
+              )}
+              {selectedDayCare && (
+                <span className="rounded-md border border-border bg-secondary/50 px-2.5 py-1 text-foreground">
+                  <strong>Face / Scalp:</strong>{' '}
+                  {selectedDayCare.description || selectedDayCare.title}
+                </span>
+              )}
+            </div>
+          )}
         </CardContent>
       </Card>
 

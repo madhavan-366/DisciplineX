@@ -22,6 +22,12 @@ import { toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
 import { computeDailyProductivity, computeMonthlyAnalytics } from '@/lib/analytics';
 import {
+  DECEMBER_2026_END_DATE,
+  DECEMBER_2026_START_DATE,
+  isInDecember2026RoutineWindow,
+  isMainWorkoutTitle,
+} from '@/lib/master-schedule-dec2026';
+import {
   getDisplayTaskStatus,
   getTaskIntervalEpochMinutes,
 } from '@/lib/scheduling';
@@ -144,10 +150,20 @@ export function CalendarView({
     const mStart = startOfMonth(base);
     const mEnd = endOfMonth(base);
     return eachDayOfInterval({
-      start: startOfWeek(mStart, { weekStartsOn: 1 }),
-      end: endOfWeek(mEnd, { weekStartsOn: 1 }),
+      start: startOfWeek(mStart, { weekStartsOn: 0 }),
+      end: endOfWeek(mEnd, { weekStartsOn: 0 }),
     });
   }, [currentMonthDate]);
+
+  const isDecember2026 = currentMonthDate.startsWith('2026-12');
+
+  const decRoutineWindowStats = useMemo(() => {
+    if (!isDecember2026) return null;
+    const windowTasks = tasks.filter(
+      (t) => isInDecember2026RoutineWindow(t.task_date) && !t.is_rescheduled
+    );
+    return computeDailyProductivity(windowTasks, now, timezone);
+  }, [isDecember2026, tasks, now, timezone]);
 
   const selectedDayTasks = useMemo(() => {
     return tasks
@@ -284,6 +300,22 @@ export function CalendarView({
         </Card>
       </div>
 
+      {isDecember2026 && decRoutineWindowStats && (
+        <div className="rounded-xl border border-primary/25 bg-secondary/40 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-medium text-foreground">
+            Active Master Routine Window: <span className="text-primary">Dec 6 (Sun) – Dec 31 (Thu), 2026</span>
+          </span>
+          <span className="text-muted-foreground tabular-nums">
+            Dec 6–31 Completion:{' '}
+            <strong className="text-foreground">
+              {decRoutineWindowStats.completedCount}/{decRoutineWindowStats.totalPlanned} (
+              {decRoutineWindowStats.completionPercentage}%)
+            </strong>{' '}
+            · Pending: {decRoutineWindowStats.pendingCount} · Missed: {decRoutineWindowStats.missedCount}
+          </span>
+        </div>
+      )}
+
       {/* Main Split: Calendar Grid + Selected Date Tasks */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <Card className="lg:col-span-8">
@@ -300,7 +332,7 @@ export function CalendarView({
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold text-muted-foreground pb-2">
-              {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
+              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
                 <div key={d}>{d}</div>
               ))}
             </div>
@@ -326,13 +358,26 @@ export function CalendarView({
                 const isToday = dStr === todayStr;
 
                 const highlightItem =
-                  dayItems.find((t) => t.title.toLowerCase().includes('workout')) ?? dayItems[0];
-                const hasFaceCare = dayItems.some((t) =>
-                  (t.description ?? '').toLowerCase().includes('face mask')
+                  dayItems.find((t) => isMainWorkoutTitle(t.title)) ?? dayItems[0];
+                const careTask = dayItems.find(
+                  (t) =>
+                    t.title.toLowerCase().includes('face / scalp care') ||
+                    t.title.toLowerCase().includes('hair/face care')
                 );
-                const hasScalpCare = dayItems.some((t) =>
-                  (t.description ?? '').toLowerCase().includes('scalp massage')
-                );
+                const careText = `${careTask?.title ?? ''} ${careTask?.description ?? ''}`.toLowerCase();
+                let careBadge: string | null = null;
+                if (careText.includes('besan') || careText.includes('face mask')) {
+                  careBadge = 'Face Mask';
+                } else if (careText.includes('aloe vera') || careText.includes('rice flour')) {
+                  careBadge = 'Aloe Gel';
+                } else if (careText.includes('scalp massage') || careText.includes('curry leaf')) {
+                  careBadge = 'Scalp Oil';
+                } else if (careText.includes('sunscreen') || careText.includes('amla + bhringraj')) {
+                  careBadge = 'Basic + Scalp';
+                }
+
+                const isDecRoutineDay =
+                  dStr >= DECEMBER_2026_START_DATE && dStr <= DECEMBER_2026_END_DATE;
 
                 return (
                   <button
@@ -348,7 +393,7 @@ export function CalendarView({
                       isToday && !isSelected && 'border-primary/50'
                     )}
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-1">
                       <span className="text-xs font-semibold tabular-nums">{format(day, 'd')}</span>
                       {dayItems.length > 0 && (
                         <span className="text-[10px] text-muted-foreground tabular-nums">
@@ -378,19 +423,19 @@ export function CalendarView({
                               title={`${miss} missed`}
                             />
                           )}
-                          {hasFaceCare && (
+                          {careBadge && (
                             <span className="text-[9px] rounded bg-secondary px-1 text-muted-foreground">
-                              Face
+                              {careBadge}
                             </span>
                           )}
-                          {hasScalpCare && (
-                            <span className="text-[9px] rounded bg-secondary px-1 text-muted-foreground">
-                              Scalp
+                          {isDecRoutineDay && dStr === DECEMBER_2026_START_DATE && (
+                            <span className="text-[9px] rounded bg-primary/15 px-1 text-primary font-medium">
+                              Start
                             </span>
                           )}
                         </div>
                         <p className="text-[10px] text-muted-foreground truncate">
-                          {highlightItem.title.replace(/^Main Workout\s*[–—-]\s*/i, '')}
+                          {highlightItem.title.replace(/^(?:Main|Home) Workout\s*[–—-]\s*/i, '')}
                         </p>
                       </div>
                     )}
@@ -427,6 +472,42 @@ export function CalendarView({
             </Button>
           </CardHeader>
           <CardContent className="space-y-2.5 max-h-[760px] overflow-y-auto">
+            {selectedDayTasks.length > 0 && (
+              <div className="space-y-2 pb-1">
+                <Progress value={selectedDayStats.completionPercentage} className="h-1.5" />
+                {(() => {
+                  const workoutTask = selectedDayTasks.find((t) =>
+                    isMainWorkoutTitle(t.title)
+                  );
+                  const careTask = selectedDayTasks.find(
+                    (t) =>
+                      t.title.toLowerCase().includes('face / scalp care') ||
+                      t.title.toLowerCase().includes('hair/face care')
+                  );
+                  if (!workoutTask && !careTask) return null;
+                  return (
+                    <div className="rounded-lg border border-border bg-secondary/40 p-2.5 space-y-1 text-xs">
+                      {workoutTask && (
+                        <p className="truncate">
+                          <span className="font-medium text-foreground">Workout:</span>{' '}
+                          <span className="text-muted-foreground">
+                            {workoutTask.title.replace(/^(?:Main|Home) Workout\s*[–—-]\s*/i, '')}
+                          </span>
+                        </p>
+                      )}
+                      {careTask && (
+                        <p className="truncate">
+                          <span className="font-medium text-foreground">Face / Scalp:</span>{' '}
+                          <span className="text-muted-foreground">
+                            {careTask.description || careTask.title}
+                          </span>
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
             {selectedDayTasks.length === 0 ? (
               <div className="rounded-xl border border-dashed border-border p-6 text-center space-y-2">
                 <p className="text-xs text-muted-foreground">

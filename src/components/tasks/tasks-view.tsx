@@ -188,8 +188,8 @@ export function TasksView({
     const base = parseISO(selectedDate);
     const mStart = startOfMonth(base);
     const mEnd = endOfMonth(base);
-    const calStart = startOfWeek(mStart, { weekStartsOn: 1 });
-    const calEnd = endOfWeek(mEnd, { weekStartsOn: 1 });
+    const calStart = startOfWeek(mStart, { weekStartsOn: 0 });
+    const calEnd = endOfWeek(mEnd, { weekStartsOn: 0 });
     return eachDayOfInterval({ start: calStart, end: calEnd });
   }, [selectedDate]);
 
@@ -465,7 +465,7 @@ export function TasksView({
         <Card>
           <CardContent className="p-4">
             <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold text-muted-foreground pb-2">
-              {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
+              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
                 <div key={d}>{d}</div>
               ))}
             </div>

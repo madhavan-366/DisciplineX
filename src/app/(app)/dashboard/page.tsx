@@ -31,16 +31,26 @@ async function DashboardLoader() {
   const fromDate = format(addDays(todayObj, -2), 'yyyy-MM-dd');
   const toDate = format(addDays(todayObj, 7), 'yyyy-MM-dd');
 
-  const { data: tasksData, error: tasksError } = await supabase
-    .from('tasks')
-    .select('*')
-    .eq('user_id', user.id)
-    .gte('task_date', fromDate)
-    .lte('task_date', toDate)
-    .order('task_date', { ascending: true })
-    .order('start_time', { ascending: true });
+  const [{ data: tasksData, error: tasksError }, { data: decTasksData }] = await Promise.all([
+    supabase
+      .from('tasks')
+      .select('*')
+      .eq('user_id', user.id)
+      .gte('task_date', fromDate)
+      .lte('task_date', toDate)
+      .order('task_date', { ascending: true })
+      .order('start_time', { ascending: true }),
+    supabase
+      .from('tasks')
+      .select('*')
+      .eq('user_id', user.id)
+      .gte('task_date', '2026-12-06')
+      .lte('task_date', '2026-12-31')
+      .order('task_date', { ascending: true }),
+  ]);
 
   const tasks = (tasksData ?? []) as Task[];
+  const decTasks = (decTasksData ?? []) as Task[];
   const { data: subActivities, error: subError } = await fetchSubActivitiesForTasks(
     supabase,
     user.id,
@@ -56,6 +66,7 @@ async function DashboardLoader() {
       initialCategories={categories}
       initialTasks={tasks}
       initialSubActivities={subActivities}
+      initialDecTasks={decTasks}
       loadError={tasksError?.message || subError || null}
     />
   );

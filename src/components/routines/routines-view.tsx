@@ -432,7 +432,7 @@ export function RoutinesView({
     }
     toast.success(
       res.created
-        ? `Added "${DECEMBER_2026_ROUTINE_NAME}" (${res.generatedCount} activities across Dec 1–31, 2026).`
+        ? `Added "${DECEMBER_2026_ROUTINE_NAME}" (${res.generatedCount} activities across Dec 6–31, 2026).`
         : res.generatedCount > 0
           ? `Topped up ${res.generatedCount} missing activities in "${DECEMBER_2026_ROUTINE_NAME}".`
           : `"${DECEMBER_2026_ROUTINE_NAME}" is already up to date.`
@@ -730,8 +730,8 @@ export function RoutinesView({
     const mStart = startOfMonth(base);
     const mEnd = endOfMonth(base);
     return eachDayOfInterval({
-      start: startOfWeek(mStart, { weekStartsOn: 1 }),
-      end: endOfWeek(mEnd, { weekStartsOn: 1 }),
+      start: startOfWeek(mStart, { weekStartsOn: 0 }),
+      end: endOfWeek(mEnd, { weekStartsOn: 0 }),
     });
   }, [calendarMonth]);
 
@@ -769,7 +769,7 @@ export function RoutinesView({
               ) : (
                 <CalendarPlus className="h-4 w-4" />
               )}
-              Load Dec 2026 Master Schedule
+              Load Dec 6–31 Master Routine
             </Button>
           )}
           <Button onClick={openNewRoutine} disabled={schemaMissing}>
@@ -1063,7 +1063,7 @@ export function RoutinesView({
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold text-muted-foreground pb-2">
-            {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
+            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
               <div key={d}>{d}</div>
             ))}
           </div>

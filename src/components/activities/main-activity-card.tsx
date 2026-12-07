@@ -650,8 +650,11 @@ export function MainActivityCard({
               className="rounded-lg border border-primary/40 bg-card p-2.5 space-y-2"
             >
               {(task.title.toLowerCase().includes('placement') ||
+                task.title.toLowerCase().includes('communication') ||
+                task.title.toLowerCase().includes('job application') ||
                 task.category === 'Learning' ||
-                task.category === 'Projects') && (
+                task.category === 'Projects' ||
+                task.category === 'Work') && (
                 <div className="space-y-1">
                   <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                     Quick-pick study topic for {task.task_date}

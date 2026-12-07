@@ -16,6 +16,10 @@ import { toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
 import { computeDailyProductivity } from '@/lib/analytics';
 import {
+  isInDecember2026RoutineWindow,
+  isMainWorkoutTitle,
+} from '@/lib/master-schedule-dec2026';
+import {
   formatClockInTimezone,
   formatTimeDisplay,
   getDateStringInTimezone,
@@ -53,6 +57,7 @@ interface DashboardViewProps {
   initialCategories: TaskCategoryItem[];
   initialTasks: Task[];
   initialSubActivities: TaskSubActivity[];
+  initialDecTasks?: Task[];
   loadError?: string | null;
 }
 
@@ -64,6 +69,7 @@ export function DashboardView({
   initialCategories,
   initialTasks,
   initialSubActivities,
+  initialDecTasks = [],
   loadError,
 }: DashboardViewProps) {
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
@@ -152,6 +158,35 @@ export function DashboardView({
   const stats = useMemo(
     () => computeDailyProductivity(todaysTasks, now, timezone),
     [todaysTasks, now, timezone]
+  );
+
+  const decOverallStats = useMemo(() => {
+    const mergedById = new Map<string, Task>();
+    for (const t of initialDecTasks) mergedById.set(t.id, t);
+    for (const t of tasks) {
+      if (isInDecember2026RoutineWindow(t.task_date)) {
+        mergedById.set(t.id, t);
+      }
+    }
+    const decTasks = Array.from(mergedById.values()).filter(
+      (t) => isInDecember2026RoutineWindow(t.task_date) && !t.is_rescheduled
+    );
+    if (decTasks.length === 0) return null;
+    return computeDailyProductivity(decTasks, now, timezone);
+  }, [initialDecTasks, tasks, now, timezone]);
+
+  const todaysWorkoutTask = useMemo(
+    () => todaysTasks.find((t) => isMainWorkoutTitle(t.title)) ?? null,
+    [todaysTasks]
+  );
+  const todaysCareTask = useMemo(
+    () =>
+      todaysTasks.find(
+        (t) =>
+          t.title.toLowerCase().includes('face / scalp care') ||
+          t.title.toLowerCase().includes('hair/face care')
+      ) ?? null,
+    [todaysTasks]
   );
 
   const upcomingActivities = useMemo(() => {
@@ -292,6 +327,60 @@ export function DashboardView({
             <Progress value={stats.completionPercentage} className="h-2.5" />
           </CardContent>
         </Card>
+
+        {(todaysWorkoutTask || todaysCareTask || decOverallStats) && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {todaysWorkoutTask && (
+              <Card>
+                <CardContent className="p-4 space-y-1">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Today&apos;s Workout
+                  </p>
+                  <p className="text-sm font-semibold truncate">
+                    {todaysWorkoutTask.title.replace(/^(?:Main|Home) Workout\s*[–—-]\s*/i, '')}
+                  </p>
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {formatTimeDisplay(todaysWorkoutTask.start_time, timeFormat)} –{' '}
+                    {formatTimeDisplay(todaysWorkoutTask.end_time, timeFormat)}
+                  </p>
+                </CardContent>
+              </Card>
+            )}
+            {todaysCareTask && (
+              <Card>
+                <CardContent className="p-4 space-y-1">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Today&apos;s Face / Scalp Care
+                  </p>
+                  <p className="text-sm font-semibold truncate">
+                    {todaysCareTask.title.replace(/^Daily Face \/ Scalp Care\s*[–—-]\s*/i, '')}
+                  </p>
+                  <p className="text-xs text-muted-foreground truncate">
+                    {todaysCareTask.description}
+                  </p>
+                </CardContent>
+              </Card>
+            )}
+            {decOverallStats && (
+              <Card>
+                <CardContent className="p-4 space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-medium uppercase tracking-wider text-muted-foreground">
+                      Dec 6–31 Routine
+                    </span>
+                    <span className="font-semibold tabular-nums">
+                      {decOverallStats.completionPercentage}%
+                    </span>
+                  </div>
+                  <p className="text-sm font-semibold tabular-nums">
+                    {decOverallStats.completedCount} / {decOverallStats.totalPlanned} completed
+                  </p>
+                  <Progress value={decOverallStats.completionPercentage} className="h-1.5" />
+                </CardContent>
+              </Card>
+            )}
+          </div>
+        )}
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           <Card>
